@@ -1,0 +1,25 @@
+diff --git a/vhost-device-rng/src/vhu_rng.rs b/vhost-device-rng/src/vhu_rng.rs
+index 7dfa356..7de877a 100644
+--- a/vhost-device-rng/src/vhu_rng.rs
++++ b/vhost-device-rng/src/vhu_rng.rs
+@@ -228,7 +228,7 @@ impl<T: 'static + ReadVolatile + Sync + Send> VhostUserBackendMut for VuRngBacke
+     }
+ 
+     fn protocol_features(&self) -> VhostUserProtocolFeatures {
+-        VhostUserProtocolFeatures::MQ
++        VhostUserProtocolFeatures::MQ | VhostUserProtocolFeatures::CONFIGURE_MEM_SLOTS
+     }
+ 
+     fn set_event_idx(&mut self, enabled: bool) {
+@@ -575,7 +575,10 @@ mod tests {
+         assert_eq!(backend.num_queues(), NUM_QUEUES);
+         assert_eq!(backend.max_queue_size(), QUEUE_SIZE);
+         assert_eq!(backend.features(), 0x171000000);
+-        assert_eq!(backend.protocol_features(), VhostUserProtocolFeatures::MQ);
++        assert_eq!(
++            backend.protocol_features(),
++            VhostUserProtocolFeatures::MQ | VhostUserProtocolFeatures::CONFIGURE_MEM_SLOTS
++        );
+ 
+         assert_eq!(backend.queues_per_thread(), vec![0xffff_ffff]);
+         assert_eq!(backend.get_config(0, 0), vec![]);

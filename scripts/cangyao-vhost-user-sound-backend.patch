@@ -1,0 +1,121 @@
+diff --git a/vhost-device-sound/src/device.rs b/vhost-device-sound/src/device.rs
+index db09388..ffc4887 100644
+--- a/vhost-device-sound/src/device.rs
++++ b/vhost-device-sound/src/device.rs
+@@ -531,7 +531,14 @@ impl VhostUserSoundBackend {
+                 RwLock::new(VhostUserSoundThread::new(
+                     chmaps.clone(),
+                     jacks.clone(),
+-                    vec![QueueIdx::Control, QueueIdx::Event],
++                    vec![QueueIdx::Control],
++                    streams.clone(),
++                    streams_no,
++                )?),
++                RwLock::new(VhostUserSoundThread::new(
++                    chmaps.clone(),
++                    jacks.clone(),
++                    vec![QueueIdx::Event],
+                     streams.clone(),
+                     streams_no,
+                 )?),
+@@ -610,7 +617,9 @@ impl VhostUserBackend for VhostUserSoundBackend {
+     }
+ 
+     fn protocol_features(&self) -> VhostUserProtocolFeatures {
+-        VhostUserProtocolFeatures::CONFIG | VhostUserProtocolFeatures::MQ
++        VhostUserProtocolFeatures::CONFIG
++            | VhostUserProtocolFeatures::MQ
++            | VhostUserProtocolFeatures::CONFIGURE_MEM_SLOTS
+     }
+ 
+     fn set_event_idx(&self, enabled: bool) {
+@@ -736,7 +745,7 @@ mod tests {
+ 
+         let chmaps = Arc::new(RwLock::new(vec![]));
+         let jacks = Arc::new(RwLock::new(vec![]));
+-        let queue_indexes = vec![QueueIdx::Event, QueueIdx::Tx, QueueIdx::Rx];
++        let queue_indexes = vec![QueueIdx::Event];
+         let streams = vec![Stream::default()];
+         let streams_no = streams.len();
+         let streams = Arc::new(RwLock::new(streams));
+@@ -759,7 +768,7 @@ mod tests {
+ 
+         let audio_backend =
+             RwLock::new(alloc_audio_backend(config.audio_backend, streams).unwrap());
+-        t.handle_event(CONTROL_QUEUE_IDX, &vrings, &audio_backend)
++        t.handle_event(0, &vrings, &audio_backend)
+             .unwrap();
+ 
+         let vring = VringRwLock::new(mem, 0x1000).unwrap();
+@@ -932,7 +941,7 @@ mod tests {
+         crate::init_logger();
+         let test_dir = tempdir().expect("Could not create a temp test directory.");
+         let socket_path = test_dir.path().join(SOCKET_PATH);
+-        let config = SoundConfig::new(socket_path, false, BackendType::Null);
++        let config = SoundConfig::new(socket_path, true, BackendType::Null);
+         let backend = VhostUserSoundBackend::new(config).expect("Could not create backend.");
+ 
+         assert_eq!(backend.num_queues(), NUM_QUEUES as usize);
+@@ -974,8 +983,8 @@ mod tests {
+             backend.update_memory(mem).unwrap();
+ 
+             let queues_per_thread = backend.queues_per_thread();
+-            assert_eq!(queues_per_thread.len(), 1);
+-            assert_eq!(queues_per_thread[0], 0xf);
++            assert_eq!(queues_per_thread.len(), 4);
++            assert_eq!(queues_per_thread, vec![0x1, 0x2, 0x4, 0x8]);
+ 
+             let config = backend.get_config(0, 8);
+             assert_eq!(config.len(), 8);
+@@ -988,16 +997,16 @@ mod tests {
+                 .handle_event(CONTROL_QUEUE_IDX, EventSet::IN, &vrings, 0)
+                 .unwrap();
+             backend
+-                .handle_event(EVENT_QUEUE_IDX, EventSet::IN, &vrings, 0)
++                .handle_event(0, EventSet::IN, &vrings, 1)
+                 .unwrap();
+             backend
+-                .handle_event(TX_QUEUE_IDX, EventSet::IN, &vrings, 0)
++                .handle_event(0, EventSet::IN, &vrings, 2)
+                 .unwrap();
+             backend
+-                .handle_event(RX_QUEUE_IDX, EventSet::IN, &vrings, 0)
++                .handle_event(0, EventSet::IN, &vrings, 3)
+                 .unwrap();
+             backend
+-                .handle_event(RX_QUEUE_IDX * 2, EventSet::IN, &vrings, 0)
++                .handle_event(1, EventSet::IN, &vrings, 3)
+                 .unwrap_err();
+         }
+ 
+diff --git a/vhost-device-sound/src/lib.rs b/vhost-device-sound/src/lib.rs
+index 4ee4667..d02df4f 100644
+--- a/vhost-device-sound/src/lib.rs
++++ b/vhost-device-sound/src/lib.rs
+@@ -252,7 +252,7 @@ impl From<args::SoundArgs> for SoundConfig {
+     fn from(cmd_args: args::SoundArgs) -> Self {
+         let args::SoundArgs { socket, backend } = cmd_args;
+ 
+-        Self::new(socket, false, backend)
++        Self::new(socket, true, backend)
+     }
+ }
+ 
+@@ -366,7 +366,7 @@ mod tests {
+         const SOCKET_PATH: &str = "vsound.socket";
+         crate::init_logger();
+ 
+-        let config = SoundConfig::new(PathBuf::from(SOCKET_PATH), false, BackendType::Null);
++        let config = SoundConfig::new(PathBuf::from(SOCKET_PATH), true, BackendType::Null);
+ 
+         let backend = Arc::new(VhostUserSoundBackend::new(config).unwrap());
+         let daemon = VhostUserDaemon::new(
+@@ -380,7 +380,7 @@ mod tests {
+ 
+         // VhostUserSoundBackend support a single thread that handles the TX and RX
+         // queues
+-        assert_eq!(backend.threads.len(), 1);
++        assert_eq!(backend.threads.len(), 4);
+ 
+         assert_eq!(vring_workers.len(), backend.threads.len());
+     }

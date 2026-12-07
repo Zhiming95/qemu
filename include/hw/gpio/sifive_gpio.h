@@ -44,6 +44,11 @@ DECLARE_INSTANCE_CHECKER(SIFIVEGPIOState, SIFIVE_GPIO,
 #define SIFIVE_GPIO_REG_IOF_SEL    0x03C
 #define SIFIVE_GPIO_REG_OUT_XOR    0x040
 
+typedef void (*SIFIVEGPIOIRQSyncFn)(void *opaque, uint32_t pending);
+
+void sifive_gpio_set_irq_sync(DeviceState *dev, SIFIVEGPIOIRQSyncFn fn,
+                              void *opaque);
+
 struct SIFIVEGPIOState {
     SysBusDevice parent_obj;
 
@@ -71,6 +76,9 @@ struct SIFIVEGPIOState {
     uint32_t out_xor;
     uint32_t in;
     uint32_t in_mask;
+
+    SIFIVEGPIOIRQSyncFn irq_sync_fn;
+    void *irq_sync_opaque;
 
     /* config */
     uint32_t ngpio;

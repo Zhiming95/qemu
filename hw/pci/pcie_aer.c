@@ -296,7 +296,7 @@ static void pcie_aer_root_notify(PCIDevice *dev)
     } else if (msi_enabled(dev)) {
         msi_notify(dev, pcie_aer_root_get_vector(dev));
     } else if (pci_intx(dev) != -1) {
-        pci_irq_assert(dev);
+        pcie_root_port_update_intx(dev);
     }
 }
 
@@ -316,6 +316,11 @@ static void pcie_aer_msg_root_port(PCIDevice *dev, const PCIEAERMsg *msg)
     aer_cap = dev->config + dev->exp.aer_cap;
     root_cmd = pci_get_long(aer_cap + PCI_ERR_ROOT_COMMAND);
     prev_status = root_status = pci_get_long(aer_cap + PCI_ERR_ROOT_STATUS);
+
+    /* DPC owns fatal containment and recovery when enabled. */
+    if (pcie_dpc_trigger(dev, msg)) {
+        return;
+    }
 
     if (cmd & PCI_COMMAND_SERR) {
         /* System Error.
@@ -780,7 +785,7 @@ void pcie_aer_root_write_config(PCIDevice *dev,
     /* 6.2.4.1.2 Interrupt Generation */
     if (!msix_enabled(dev) && !msi_enabled(dev)) {
         if (pci_intx(dev) != -1) {
-            pci_set_irq(dev, !!(root_cmd & enabled_cmd));
+            pcie_root_port_update_intx(dev);
         }
         return;
     }

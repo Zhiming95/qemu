@@ -1,0 +1,26 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+set -eu
+
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mkdir -p /mnt/cangyao-vfs
+
+printf 'CANGYAO_VHOST_USER_FS_LINUX=1\n'
+
+if ! mount -t virtiofs cangyao-vfs /mnt/cangyao-vfs; then
+    printf 'CANGYAO_VHOST_USER_FS_FAIL=mount\n'
+    printf 'CANGYAO_VHOST_USER_FS_READY=1\n'
+    exec /bin/sh
+fi
+
+printf 'CANGYAO_VHOST_USER_FS_MOUNTED=1\n'
+host_sha=$(sha256sum /mnt/cangyao-vfs/host-payload | cut -d' ' -f1)
+printf 'CANGYAO_VHOST_USER_FS_HOST_SHA256=%s\n' "$host_sha"
+printf 'cangyao-guest-write\n' > /mnt/cangyao-vfs/guest-payload
+guest_sha=$(sha256sum /mnt/cangyao-vfs/guest-payload | cut -d' ' -f1)
+printf 'CANGYAO_VHOST_USER_FS_GUEST_SHA256=%s\n' "$guest_sha"
+printf 'CANGYAO_VHOST_USER_FS_READY=1\n'
+exec /bin/sh

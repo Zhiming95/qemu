@@ -1,0 +1,27 @@
+# Reviewed divergences between the QEMU runtime DTB and the Linux SoC DTS.
+#
+# Format, tab separated:  key <TAB> field <TAB> qemu_value <TAB> linux_value <TAB> why
+#
+# "key" is a path of unit addresses from the root ("soc/feb05000",
+# "soc/fe1b0000/0", "cpus/0"), with root-level children keyed by name
+# ("chosen", "apb-pclk").  Unit addresses rather than node names, because the
+# address identifies the hardware and a node name does not: keying on names
+# would turn a rename on either side into two phantom missing-node reports.
+#
+# "key" may also be "*" for a divergence class that applies to
+# any node.  A "*" row still has to state the exact pair of values it
+# forgives, so it cannot quietly absorb a different divergence on the same
+# property.  check-cangyao-dts-parity.py prints how many nodes each row
+# covered, so a row that starts forgiving more than it used to is visible.
+#
+# Every row needs a justification.  A divergence that is simply a bug belongs
+# in the tree that is wrong, not in this file.
+#
+# The governing rule: QEMU is corrected only where its DTB contradicts the
+# device the machine actually instantiates.  QEMU is NOT changed merely to
+# make a Linux driver bind.
+#
+*	compatible	arm,cmsdk-apb-watchdog,arm,primecell	arm,sp805,arm,primecell	QEMU names the programming model it implements (Cortex-M System Design Kit APB watchdog, ARM DDI0479; hw/watchdog/cmsdk-apb-watchdog.c:12-17). Linux names the only binding that exists upstream: "arm,cmsdk-apb-watchdog" has no driver, no schema and no other DTS user anywhere in the kernel tree, so it would bind nothing. The hardware reconciles the two -- the cell reports PrimeCell id 0x001bb824 with CID 0xb105f00d, matching sp805_wdt amba_id[1] {.id = 0x001bb824, .mask = 0x00ffffff} at drivers/watchdog/sp805_wdt.c:353-354. Both sides now carry "arm,primecell", so AMBA matches on the id read from MMIO rather than on this string, making the divergence cosmetic for probing. Renaming QEMU's string purely so Linux binds is exactly the change the review rule forbids.
+timebase-clk	node-presence	fixed-clock	<absent>	QEMU publishes /timebase-clk because it drives a real modelled clock (cangyao_rv64.c, CANGYAO_RV64_TIMEBASE_FREQ into WDOGCLK and every cmsdk-apb-timer pclk). Linux reaches the same consumers through its own /apb-pclk node instead, so the two trees name the same 10 MHz rate through differently named providers. Every consumer now agrees on the resolved frequency; only the provider node name differs.
+apb-pclk	node-presence	<absent>	fixed-clock	The Linux counterpart of /timebase-clk. Both nodes are fixed-clock at the same 10 MHz, so the divergence is the provider's node name alone, not the clock tree. See the PROVISIONAL note at cangyao-soc.dtsi:253: the 10 MHz figure is the modelled timebase for the timer, watchdog and PWM, and a reuse of it elsewhere, not a hardware fact.
+chosen	stdout-path	/soc/serial@fd890000	serial0:115200n8	Both forms are valid per the device tree specification and both designate the same UART: Linux uses the alias-and-termios form, which resolves through /aliases/serial0 to /soc/serial@fd890000, exactly the path QEMU writes. This is boot-environment configuration rather than a hardware description, and the baud suffix has no counterpart in the QEMU node at all.

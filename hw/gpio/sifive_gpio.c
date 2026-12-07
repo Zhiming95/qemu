@@ -320,12 +320,57 @@ static void sifive_gpio_reset(DeviceState *dev)
     s->out_xor = 0;
     s->in = 0;
     s->in_mask = 0;
+    update_output_irq(s);
+}
+
+/* Rebuild the sampled pin value without creating new interrupt events. */
+static void sifive_gpio_sync_value(SIFIVEGPIOState *s)
+{
+    for (int i = 0; i < s->ngpio; i++) {
+        bool in = extract32(s->in, i, 1);
+        bool in_mask = extract32(s->in_mask, i, 1);
+        bool port = extract32(s->port, i, 1);
+        bool out_xor = extract32(s->out_xor, i, 1);
+        bool pull = extract32(s->pue, i, 1);
+        bool output_en = extract32(s->output_en, i, 1);
+        bool input_en = extract32(s->input_en, i, 1);
+        bool actual_value = in_mask ? in : output_en ? port ^ out_xor : pull;
+
+        if (output_en) {
+            qemu_set_irq(s->output[i], actual_value);
+        }
+        s->value = deposit32(s->value, i, 1, input_en && actual_value);
+    }
+}
+
+static int sifive_gpio_post_load(void *opaque, int version_id)
+{
+    SIFIVEGPIOState *s = opaque;
+    uint32_t pending;
+
+    sifive_gpio_sync_value(s);
+    pending = (s->high_ip & s->high_ie) | (s->low_ip & s->low_ie) |
+              (s->rise_ip & s->rise_ie) | (s->fall_ip & s->fall_ie);
+    if (s->irq_sync_fn) {
+        s->irq_sync_fn(s->irq_sync_opaque, pending);
+    }
+    return 0;
+}
+
+void sifive_gpio_set_irq_sync(DeviceState *dev, SIFIVEGPIOIRQSyncFn fn,
+                              void *opaque)
+{
+    SIFIVEGPIOState *s = SIFIVE_GPIO(dev);
+
+    s->irq_sync_fn = fn;
+    s->irq_sync_opaque = opaque;
 }
 
 static const VMStateDescription vmstate_sifive_gpio = {
     .name = TYPE_SIFIVE_GPIO,
     .version_id = 1,
     .minimum_version_id = 1,
+    .post_load = sifive_gpio_post_load,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT32(value,     SIFIVEGPIOState),
         VMSTATE_UINT32(input_en,  SIFIVEGPIOState),

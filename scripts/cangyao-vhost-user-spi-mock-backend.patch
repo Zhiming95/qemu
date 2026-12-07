@@ -1,0 +1,169 @@
+diff --git a/vhost-device-spi/Cargo.toml b/vhost-device-spi/Cargo.toml
+index 57a9dd6..ff8c6fa 100644
+--- a/vhost-device-spi/Cargo.toml
++++ b/vhost-device-spi/Cargo.toml
+@@ -14,6 +14,7 @@ edition = "2021"
+ 
+ [features]
+ xen = ["vm-memory/xen", "vhost/xen", "vhost-user-backend/xen"]
++mock_spi = []
+ 
+ [dependencies]
+ clap = { version = "4.5",  features = ["derive"] }
+diff --git a/vhost-device-spi/src/main.rs b/vhost-device-spi/src/main.rs
+index 9857e50..3830388 100644
+--- a/vhost-device-spi/src/main.rs
++++ b/vhost-device-spi/src/main.rs
+@@ -22,7 +22,11 @@ use std::{
+ 
+ use clap::Parser;
+ use log::error;
+-use spi::{PhysDevice, SpiController, SpiDevice};
++use spi::{SpiController, SpiDevice};
++#[cfg(not(feature = "mock_spi"))]
++use spi::PhysDevice;
++#[cfg(feature = "mock_spi")]
++use spi::MockDevice;
+ use thiserror::Error as ThisError;
+ use vhost_user_backend::VhostUserDaemon;
+ use vhu_spi::VhostUserSpiBackend;
+@@ -168,7 +172,12 @@ fn start_backend<D: 'static + SpiDevice + Send + Sync>(args: SpiArgs) -> Result<
+ fn main() {
+     env_logger::init();
+ 
+-    if let Err(e) = start_backend::<PhysDevice>(SpiArgs::parse()) {
++    #[cfg(feature = "mock_spi")]
++    let result = start_backend::<MockDevice>(SpiArgs::parse());
++    #[cfg(not(feature = "mock_spi"))]
++    let result = start_backend::<PhysDevice>(SpiArgs::parse());
++
++    if let Err(e) = result {
+         error!("{e}");
+         exit(1);
+     }
+diff --git a/vhost-device-spi/src/spi.rs b/vhost-device-spi/src/spi.rs
+index e661657..1d2e829 100644
+--- a/vhost-device-spi/src/spi.rs
++++ b/vhost-device-spi/src/spi.rs
+@@ -12,6 +12,9 @@ use std::{
+     ptr,
+ };
+ 
++#[cfg(feature = "mock_spi")]
++use log::info;
++
+ use thiserror::Error as ThisError;
+ use vmm_sys_util::{
+     errno::Error as IoError,
+@@ -469,6 +472,79 @@ impl SpiDevice for PhysDevice {
+     }
+ }
+ 
++/// Deterministic SPI device used by the QEMU/Linux evidence path.  It keeps
++/// the physical `/dev/spidevX.Y` implementation as the default while allowing
++/// a controlled guest data-path run without host SPI hardware.
++#[cfg(feature = "mock_spi")]
++#[derive(Debug, Default)]
++pub(crate) struct MockDevice;
++
++#[cfg(feature = "mock_spi")]
++impl SpiDevice for MockDevice {
++    fn open(_path: &Path) -> Result<Self> {
++        Ok(Self)
++    }
++
++    fn max_speed_hz(&self) -> Result<u32> {
++        Ok(10_000)
++    }
++
++    fn set_max_speed_hz(&self, _max_speed_hz: u32) -> Result<()> {
++        Ok(())
++    }
++
++    fn bits_per_word(&self) -> Result<u8> {
++        Ok(8)
++    }
++
++    fn set_bits_per_word(&self, _bpw: u8) -> Result<()> {
++        Ok(())
++    }
++
++    fn mode(&self) -> Result<u32> {
++        Ok(0)
++    }
++
++    fn set_mode(&self, _mode: u32) -> Result<()> {
++        Ok(())
++    }
++
++    fn rdwr(&self, reqs: &mut [SpiIocTransfer]) -> Result<()> {
++        for req in reqs {
++            let len = req.len as usize;
++            let tx = if req.tx_buf != 0 && len != 0 {
++                // SAFETY: Category 10 (out-of-bounds). vhu_spi owns a live
++                // guest transfer buffer of exactly req.len bytes here.
++                unsafe { std::slice::from_raw_parts(req.tx_buf as *const u8, len) }
++            } else {
++                &[]
++            };
++            if req.rx_buf != 0 && len != 0 {
++                // SAFETY: Category 10 (out-of-bounds). vhu_spi owns a live,
++                // writable guest transfer buffer of exactly req.len bytes here.
++                let rx = unsafe { std::slice::from_raw_parts_mut(req.rx_buf as *mut u8, len) };
++                for (index, byte) in rx.iter_mut().enumerate() {
++                    *byte = index as u8 + 1;
++                }
++            }
++            info!(
++                "mock spi transfer len={} cs_change={} tx={:02x}{:02x} readback=incrementing",
++                len,
++                req.cs_change,
++                tx.first().copied().unwrap_or(0),
++                tx.get(1).copied().unwrap_or(0),
++            );
++        }
++        Ok(())
++    }
++
++    fn detect_supported_features(&self) -> Result<VirtioSpiConfig> {
++        Ok(VirtioSpiConfig {
++            cs_max_number: 1,
++            cs_change_supported: 1,
++            tx_nbits_supported: 0,
++            rx_nbits_supported: 0,
++            bits_per_word_mask: 0.into(),
++            mode_func_supported: 0xf.into(),
++            max_freq_hz: 10_000.into(),
++            max_word_delay_ns: 0.into(),
++            max_cs_setup_ns: 0.into(),
++            max_cs_hold_ns: 0.into(),
++            max_cs_inactive_ns: 0.into(),
++        })
++    }
++}
++
+ #[derive(Debug)]
+ pub(crate) struct SpiController<D: SpiDevice> {
+     device: D,
+diff --git a/vhost-device-spi/src/vhu_spi.rs b/vhost-device-spi/src/vhu_spi.rs
+index a1ebdf3..04a3e2a 100644
+--- a/vhost-device-spi/src/vhu_spi.rs
++++ b/vhost-device-spi/src/vhu_spi.rs
+@@ -427,6 +427,7 @@ impl<D: 'static + SpiDevice + Sync + Send> VhostUserBackendMut for VhostUserSpiB
+         VhostUserProtocolFeatures::MQ
+             | VhostUserProtocolFeatures::CONFIG
+             | VhostUserProtocolFeatures::REPLY_ACK
++            | VhostUserProtocolFeatures::CONFIGURE_MEM_SLOTS
+     }
+ 
+     fn set_event_idx(&mut self, enabled: bool) {
+@@ -1398,7 +1399,8 @@ mod tests {
+             backend.protocol_features(),
+             (VhostUserProtocolFeatures::MQ
+                 | VhostUserProtocolFeatures::CONFIG
+-                | VhostUserProtocolFeatures::REPLY_ACK)
++                | VhostUserProtocolFeatures::REPLY_ACK
++                | VhostUserProtocolFeatures::CONFIGURE_MEM_SLOTS)
+         );
+ 
+         assert_eq!(backend.queues_per_thread(), vec![0xffff_ffff]);

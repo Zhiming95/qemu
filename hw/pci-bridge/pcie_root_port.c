@@ -32,6 +32,8 @@ static void rp_write_config(PCIDevice *d, uint32_t address,
 {
     uint32_t root_cmd =
         pci_get_long(d->config + d->exp.aer_cap + PCI_ERR_ROOT_COMMAND);
+    uint16_t dpc_status = d->exp.dpc_cap ?
+        pci_get_word(d->config + d->exp.dpc_cap + PCI_EXP_DPC_STATUS) : 0;
     uint16_t slt_ctl, slt_sta;
 
     pcie_cap_slot_get(d, &slt_ctl, &slt_sta);
@@ -41,6 +43,7 @@ static void rp_write_config(PCIDevice *d, uint32_t address,
     pcie_cap_slot_write_config(d, slt_ctl, slt_sta, address, val, len);
     pcie_aer_write_config(d, address, val, len);
     pcie_aer_root_write_config(d, address, val, len, root_cmd);
+    pcie_dpc_write_config(d, dpc_status);
 }
 
 static void rp_reset_hold(Object *obj, ResetType type)
@@ -54,6 +57,7 @@ static void rp_reset_hold(Object *obj, ResetType type)
     pcie_cap_slot_reset(d);
     pcie_cap_arifwd_reset(d);
     pcie_acs_reset(d);
+    pcie_dpc_reset(d);
     pcie_aer_root_reset(d);
     pci_bridge_reset(qdev);
     pci_bridge_disable_base_limit(d);

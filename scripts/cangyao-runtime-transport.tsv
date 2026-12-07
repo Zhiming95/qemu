@@ -1,0 +1,194 @@
+# cangyao-runtime-transport-matrix-v1
+#
+# Models whose IDENTITY was read out of the model over a real bus transaction
+# -- but whose data path was never exercised.  That is exactly qemu_transport:
+# the bus carried a transfer and the model answered with something only that
+# model can answer, yet nothing proves a payload can be moved through it.
+#
+# Why this file exists separately from cangyao-guest-datapath.tsv:
+#
+#   guest_driver_datapath  a guest driver MOVED DATA or took an IRQ (payload,
+#                          sha256, byte count, irq delta) inside a booted Linux
+#   qemu_transport (here)  something TALKED to the device over its real bus and
+#                          got a model-specific answer back; no payload
+#
+# The two are not interchangeable and a row must never be moved between them to
+# make a number look better.  A model listed here is NOT verified to work.
+#
+# A row here is a claim that MUST be redeemable: check-cangyao-verification-matrix.sh
+# refuses to promote a model to qemu_transport unless evidence_token is
+# literally present in a supplied run log.  Wording cannot promote a model.
+#
+# proof_kind:
+#   bus_identity   a bus master issued a real transaction and the reply
+#                  identifies this model specifically
+#   jedec_rdid     the RDID (0x9F) case of bus_identity: six bytes shifted back
+#                  out of hw/block/m25p80.c through a PL022, compared against
+#                  the id that part declares in hw/block/m25p80.c itself
+#
+# harness: which gate produces the token.
+#   p4          baseline Linux boot (check-cangyao-p4.sh)
+#   p4-io       CANGYAO_P4_EXTENDED_IO=1 boot
+#   p3-qtest    the P3 gate's own qtest fixtures (check-cangyao-p3.sh)
+#
+# Why the SPI-NOR family below is p3-qtest and not a Linux boot.  A boot cannot
+# do better, and would not be a stronger claim if it could:
+#
+#   * hw/ssi/pl022.c drives NO chip select.  ssi_transfer() (hw/ssi/ssi.c:156)
+#     hands each byte to every child of the bus and ORs the replies (ssi.c:164),
+#     so two flashes on one PL022 return an unattributable mixture.  Distinct
+#     cs= indices do not help: m25p80 uses the default transfer_raw with
+#     cs_polarity = SSI_CS_LOW, and since PL022 never asserts SSI_GPIO_CS every
+#     peripheral's dev->cs stays 0, which ssi.c:90 treats as selected.
+#   * All six PL022 instances name their bus "ssi" (hw/ssi/pl022.c:292), and
+#     qbus_find()/qbus_find_dev() (system/qdev-monitor.c:503) resolve both
+#     "bus=ssi" and any absolute path to the FIRST match, with no index syntax.
+#     Buses 2..6 are unreachable from the command line, so exactly one flash
+#     can be attached per QEMU process, boot or not.
+#   * The guest-side reader would be cangyao-guest-check's spiflash_rdid(),
+#     which pokes the PL022 registers with devmem from userspace -- the same
+#     register sequence the qtest issues, not drivers/mtd/spi-nor.  Booting
+#     Linux 135 times would change who writes the registers, not what is
+#     proven, so it would buy no evidence and no tier.
+#
+# Each token below is emitted by test_p3_spi_nor_jedec_readback only AFTER all
+# six of that part's id bytes matched, and carries the bytes the model actually
+# returned.  A mismatching part aborts the test before its token exists.
+# at25128a-nonjedec and at25256a-nonjedec are absent on purpose: they declare
+# jedec_id 0, and an all-zero reply is not a model-specific answer.
+#
+model	harness	proof_kind	evidence_token
+160s33b	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_160S33B_RDID=898911000000
+25csm04	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_25CSM04_RDID=29cc00010000
+320s33b	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_320S33B_RDID=898912000000
+640s33b	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_640S33B_RDID=898913000000
+at25df041a	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_AT25DF041A_RDID=1f4401000000
+at25df321a	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_AT25DF321A_RDID=1f4701000000
+at25df641	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_AT25DF641_RDID=1f4800000000
+at25fs010	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_AT25FS010_RDID=1f6601000000
+at25fs040	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_AT25FS040_RDID=1f6604000000
+at26df081a	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_AT26DF081A_RDID=1f4501000000
+at26df161a	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_AT26DF161A_RDID=1f4601000000
+at26df321	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_AT26DF321_RDID=1f4700000000
+at26f004	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_AT26F004_RDID=1f0400000000
+at45db081d	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_AT45DB081D_RDID=1f2500000000
+en25f32	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_EN25F32_RDID=1c3116000000
+en25p32	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_EN25P32_RDID=1c2016000000
+en25p64	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_EN25P64_RDID=1c2017000000
+en25q32b	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_EN25Q32B_RDID=1c3016000000
+en25q64	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_EN25Q64_RDID=1c3017000000
+gd25q32	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_GD25Q32_RDID=c84016000000
+gd25q64	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_GD25Q64_RDID=c84017000000
+is25lp016d	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_IS25LP016D_RDID=9d6015000000
+is25lp032	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_IS25LP032_RDID=9d6016000000
+is25lp064	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_IS25LP064_RDID=9d6017000000
+is25lp080d	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_IS25LP080D_RDID=9d6014000000
+is25lp128	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_IS25LP128_RDID=9d6018000000
+is25lp256	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_IS25LP256_RDID=9d6019000000
+is25lq040b	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_IS25LQ040B_RDID=9d4013000000
+is25wp032	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_IS25WP032_RDID=9d7016000000
+is25wp064	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_IS25WP064_RDID=9d7017000000
+is25wp128	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_IS25WP128_RDID=9d7018000000
+is25wp256	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_IS25WP256_RDID=9d7019000000
+m25p05	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_M25P05_RDID=202010000000
+m25p10	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_M25P10_RDID=202011000000
+m25p128	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_M25P128_RDID=202018000000
+m25p16	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_M25P16_RDID=202015000000
+m25p20	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_M25P20_RDID=202012000000
+m25p32	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_M25P32_RDID=202016000000
+m25p40	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_M25P40_RDID=202013000000
+m25p64	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_M25P64_RDID=202017000000
+m25p80	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_M25P80_RDID=202014000000
+m25pe16	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_M25PE16_RDID=208015000000
+m25pe20	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_M25PE20_RDID=208012000000
+m25pe80	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_M25PE80_RDID=208014000000
+m25px32	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_M25PX32_RDID=207116000000
+m25px32-s0	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_M25PX32_S0_RDID=207316000000
+m25px32-s1	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_M25PX32_S1_RDID=206316000000
+m25px64	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_M25PX64_RDID=207117000000
+m45pe10	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_M45PE10_RDID=204011000000
+m45pe16	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_M45PE16_RDID=204015000000
+m45pe80	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_M45PE80_RDID=204014000000
+mt25ql01g	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MT25QL01G_RDID=20ba21104000
+mt25ql02g	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MT25QL02G_RDID=20ba22104000
+mt25ql512ab	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MT25QL512AB_RDID=20ba20104400
+mt25qu01g	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MT25QU01G_RDID=20bb21104000
+mt25qu02g	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MT25QU02G_RDID=20bb22104000
+mt35xu01g	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MT35XU01G_RDID=2c5b1b410000
+mt35xu02gbba	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MT35XU02GBBA_RDID=2c5b1c410000
+mx25l12805d	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MX25L12805D_RDID=c22018000000
+mx25l12855e	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MX25L12855E_RDID=c22618000000
+mx25l1606e	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MX25L1606E_RDID=c22015000000
+mx25l2005a	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MX25L2005A_RDID=c22012000000
+mx25l25635e	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MX25L25635E_RDID=c22019c22019
+mx25l25635f	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MX25L25635F_RDID=c22019c22019
+mx25l25655e	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MX25L25655E_RDID=c22619000000
+mx25l3205d	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MX25L3205D_RDID=c22016000000
+mx25l4005a	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MX25L4005A_RDID=c22013000000
+mx25l6405d	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MX25L6405D_RDID=c22017000000
+mx25l8005	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MX25L8005_RDID=c22014000000
+mx66l1g45g	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MX66L1G45G_RDID=c2201b000000
+mx66l51235f	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MX66L51235F_RDID=c2201a000000
+mx66u1g45g	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MX66U1G45G_RDID=c2253b000000
+mx66u51235f	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_MX66U51235F_RDID=c2253a000000
+n25q00	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_N25Q00_RDID=20ba21100000
+n25q00a	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_N25Q00A_RDID=20bb21100000
+n25q032	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_N25Q032_RDID=20ba16000000
+n25q032a11	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_N25Q032A11_RDID=20bb16000000
+n25q032a13	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_N25Q032A13_RDID=20ba16000000
+n25q064	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_N25Q064_RDID=20ba17000000
+n25q064a11	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_N25Q064A11_RDID=20bb17000000
+n25q064a13	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_N25Q064A13_RDID=20ba17000000
+n25q128	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_N25Q128_RDID=20ba18000000
+n25q128a11	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_N25Q128A11_RDID=20bb18000000
+n25q128a13	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_N25Q128A13_RDID=20ba18000000
+n25q256a	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_N25Q256A_RDID=20ba19000000
+n25q256a11	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_N25Q256A11_RDID=20bb19000000
+n25q256a13	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_N25Q256A13_RDID=20ba19000000
+n25q512a	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_N25Q512A_RDID=20ba20000000
+n25q512a11	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_N25Q512A11_RDID=20bb20000000
+n25q512a13	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_N25Q512A13_RDID=20ba20000000
+n25q512ax3	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_N25Q512AX3_RDID=20ba20100000
+s25fl016k	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_S25FL016K_RDID=ef4015000000
+s25fl064k	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_S25FL064K_RDID=ef4017000000
+s25fl129p0	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_S25FL129P0_RDID=0120184d0000
+s25fl129p1	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_S25FL129P1_RDID=0120184d0100
+s25fl256s0	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_S25FL256S0_RDID=0102194d0000
+s25fl256s1	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_S25FL256S1_RDID=0102194d0100
+s25fl512s	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_S25FL512S_RDID=0102204d0080
+s25fs512s	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_S25FS512S_RDID=0102204d0081
+s25sl004a	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_S25SL004A_RDID=010212000000
+s25sl008a	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_S25SL008A_RDID=010213000000
+s25sl016a	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_S25SL016A_RDID=010214000000
+s25sl032a	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_S25SL032A_RDID=010215000000
+s25sl032p	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_S25SL032P_RDID=0102154d0000
+s25sl064a	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_S25SL064A_RDID=010216000000
+s25sl064p	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_S25SL064P_RDID=0102164d0000
+s25sl12800	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_S25SL12800_RDID=012018030000
+s25sl12801	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_S25SL12801_RDID=012018030100
+s70fl01gs	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_S70FL01GS_RDID=0102214d0080
+s70fs01gs	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_S70FS01GS_RDID=0102214d0081
+sst25vf016b	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_SST25VF016B_RDID=bf2541000000
+sst25vf032b	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_SST25VF032B_RDID=bf254a000000
+sst25vf040b	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_SST25VF040B_RDID=bf258d000000
+sst25vf080b	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_SST25VF080B_RDID=bf258e000000
+sst25wf010	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_SST25WF010_RDID=bf2502000000
+sst25wf020	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_SST25WF020_RDID=bf2503000000
+sst25wf040	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_SST25WF040_RDID=bf2504000000
+sst25wf080	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_SST25WF080_RDID=bf2505000000
+sst25wf512	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_SST25WF512_RDID=bf2501000000
+w25q01jvq	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_W25Q01JVQ_RDID=ef4021000000
+w25q02jvm	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_W25Q02JVM_RDID=ef7022000000
+w25q256	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_W25Q256_RDID=ef4019000000
+w25q32	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_W25Q32_RDID=ef4016000000
+w25q32dw	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_W25Q32DW_RDID=ef6016000000
+w25q512jv	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_W25Q512JV_RDID=ef4020000000
+w25q80	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_W25Q80_RDID=ef5014000000
+w25q80bl	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_W25Q80BL_RDID=ef4014000000
+w25x10	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_W25X10_RDID=ef3011000000
+w25x16	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_W25X16_RDID=ef3015000000
+w25x20	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_W25X20_RDID=ef3012000000
+w25x32	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_W25X32_RDID=ef3016000000
+w25x40	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_W25X40_RDID=ef3013000000
+w25x64	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_W25X64_RDID=ef3017000000
+w25x80	p3-qtest	jedec_rdid	CANGYAO_QTEST_SPIFLASH_W25X80_RDID=ef3014000000

@@ -1,0 +1,15 @@
+diff --git a/vhost-device-vsock/src/vhu_vsock.rs b/vhost-device-vsock/src/vhu_vsock.rs
+index 00bc9d6..e5ed487 100644
+--- a/vhost-device-vsock/src/vhu_vsock.rs
++++ b/vhost-device-vsock/src/vhu_vsock.rs
+@@ -304,7 +304,9 @@ impl VhostUserBackend for VhostUserVsockBackend {
+     }
+ 
+     fn protocol_features(&self) -> VhostUserProtocolFeatures {
+-        VhostUserProtocolFeatures::MQ | VhostUserProtocolFeatures::CONFIG
++        VhostUserProtocolFeatures::MQ
++            | VhostUserProtocolFeatures::CONFIG
++            | VhostUserProtocolFeatures::CONFIGURE_MEM_SLOTS
+     }
+ 
+     fn set_event_idx(&self, enabled: bool) {

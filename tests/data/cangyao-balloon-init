@@ -1,0 +1,29 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# This file is installed as /init in the virtio-balloon Linux test initramfs.
+# Keep PID 1 alive while the launcher drives the balloon through QMP.
+
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+
+echo 'CANGYAO_BALLOON_LINUX=1'
+
+balloon_device=
+for device in /sys/bus/virtio/drivers/virtio_balloon/virtio*; do
+    [ -e "$device" ] || continue
+    balloon_device=$device
+    break
+done
+
+if [ -n "$balloon_device" ]; then
+    echo 'CANGYAO_BALLOON_BOUND=1'
+    echo "CANGYAO_BALLOON_DEVICE=$balloon_device"
+else
+    echo 'CANGYAO_BALLOON_BOUND=0'
+fi
+
+echo 'CANGYAO_BALLOON_READY=1'
+while :; do
+    sleep 1
+done

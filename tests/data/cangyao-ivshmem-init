@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+
+/bin/cangyao-ivshmem-probe
+status=$?
+echo "CANGYAO_IVSHMEM_PROBE_STATUS=$status"
+sync
+exit "$status"

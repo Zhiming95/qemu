@@ -1,0 +1,143 @@
+diff --git a/vhost-device-i2c/Cargo.toml b/vhost-device-i2c/Cargo.toml
+index 1151a81..898ff83 100644
+--- a/vhost-device-i2c/Cargo.toml
++++ b/vhost-device-i2c/Cargo.toml
+@@ -13,6 +13,7 @@ edition = "2021"
+ 
+ [features]
+ xen = ["vm-memory/xen", "vhost/xen", "vhost-user-backend/xen"]
++mock_i2c = []
+ 
+ [dependencies]
+ clap = { version = "4.5",  features = ["derive"] }
+diff --git a/vhost-device-i2c/src/i2c.rs b/vhost-device-i2c/src/i2c.rs
+index 4fd281c..d94fe00 100644
+--- a/vhost-device-i2c/src/i2c.rs
++++ b/vhost-device-i2c/src/i2c.rs
+@@ -473,6 +473,71 @@ impl I2cDevice for PhysDevice {
+     }
+ }
+ 
++/// Deterministic I2C adapter used by the QEMU/Linux evidence path.  It avoids
++/// touching host `/dev/i2c-*` while preserving the same I2cDevice operations
++/// exercised by the physical backend.
++#[cfg(feature = "mock_i2c")]
++#[derive(Debug, Default)]
++pub(crate) struct MockDevice {
++    adapter_no: u32,
++}
++
++#[cfg(feature = "mock_i2c")]
++impl I2cDevice for MockDevice {
++    fn open(adapter_identifier: &AdapterIdentifier) -> Result<Self>
++    where
++        Self: Sized,
++    {
++        let adapter_no = match adapter_identifier {
++            AdapterIdentifier::Number(no) => *no,
++            AdapterIdentifier::Name(_) => 0,
++        };
++        Ok(Self { adapter_no })
++    }
++
++    fn funcs(&mut self) -> Result<u64> {
++        Ok(I2C_FUNC_I2C)
++    }
++
++    fn rdwr(&self, reqs: &mut [I2cReq]) -> Result<()> {
++        for req in reqs {
++            if req.len == 0 {
++                return Err(Error::I2cTransferInvalid(0));
++            }
++            info!(
++                "mock i2c transfer addr=0x{:02x} flags=0x{:x} len={}",
++                req.addr, req.flags, req.len
++            );
++            if (req.flags & I2C_M_RD) != 0 {
++                for (index, byte) in req.buf.iter_mut().enumerate() {
++                    *byte = index as u8 + 1;
++                }
++            } else if req.buf.iter().enumerate().any(|(index, byte)| {
++                *byte != index as u8 + 1
++            }) {
++                return Err(Error::IoctlFailure(
++                    "mock-write",
++                    IoError::new(libc::EINVAL),
++                ));
++            }
++        }
++        Ok(())
++    }
++
++    fn smbus(&self, _msg: &mut SmbusMsg) -> Result<()> {
++        Err(Error::AdapterFunctionInvalid(I2C_FUNC_I2C))
++    }
++
++    fn slave(&self, addr: u64) -> Result<()> {
++        info!("mock i2c select addr=0x{addr:02x}");
++        Ok(())
++    }
++
++    fn adapter_no(&self) -> u32 {
++        self.adapter_no
++    }
++}
++
+ #[derive(Debug)]
+ pub(crate) struct I2cAdapter<D: I2cDevice> {
+     device: D,
+diff --git a/vhost-device-i2c/src/main.rs b/vhost-device-i2c/src/main.rs
+index 6a741f8..6e04b77 100644
+--- a/vhost-device-i2c/src/main.rs
++++ b/vhost-device-i2c/src/main.rs
+@@ -18,7 +18,11 @@ use std::{
+ };
+ 
+ use clap::Parser;
+-use i2c::{I2cDevice, I2cMap, PhysDevice, MAX_I2C_VDEV};
++use i2c::{I2cDevice, I2cMap, MAX_I2C_VDEV};
++#[cfg(not(feature = "mock_i2c"))]
++use i2c::PhysDevice;
++#[cfg(feature = "mock_i2c")]
++use i2c::MockDevice;
+ use log::error;
+ use thiserror::Error as ThisError;
+ use vhost_user_backend::VhostUserDaemon;
+@@ -305,7 +309,12 @@ fn start_backend<D: 'static + I2cDevice + Send + Sync>(args: I2cArgs) -> Result<
+ fn main() {
+     env_logger::init();
+ 
+-    if let Err(e) = start_backend::<PhysDevice>(I2cArgs::parse()) {
++    #[cfg(feature = "mock_i2c")]
++    let result = start_backend::<MockDevice>(I2cArgs::parse());
++    #[cfg(not(feature = "mock_i2c"))]
++    let result = start_backend::<PhysDevice>(I2cArgs::parse());
++
++    if let Err(e) = result {
+         error!("{e}");
+         exit(1);
+     }
+diff --git a/vhost-device-i2c/src/vhu_i2c.rs b/vhost-device-i2c/src/vhu_i2c.rs
+index c4d7ffd..ff2beaa 100644
+--- a/vhost-device-i2c/src/vhu_i2c.rs
++++ b/vhost-device-i2c/src/vhu_i2c.rs
+@@ -303,6 +303,7 @@ impl<D: 'static + I2cDevice + Sync + Send> VhostUserBackendMut for VhostUserI2cB
+ 
+     fn protocol_features(&self) -> VhostUserProtocolFeatures {
+         VhostUserProtocolFeatures::MQ
++            | VhostUserProtocolFeatures::CONFIGURE_MEM_SLOTS
+     }
+ 
+     fn set_event_idx(&mut self, enabled: bool) {
+@@ -777,7 +778,10 @@ mod tests {
+         assert_eq!(backend.num_queues(), NUM_QUEUES);
+         assert_eq!(backend.max_queue_size(), QUEUE_SIZE);
+         assert_eq!(backend.features(), 0x171000001);
+-        assert_eq!(backend.protocol_features(), VhostUserProtocolFeatures::MQ);
++        assert_eq!(
++            backend.protocol_features(),
++            VhostUserProtocolFeatures::MQ | VhostUserProtocolFeatures::CONFIGURE_MEM_SLOTS
++        );
+ 
+         assert_eq!(backend.queues_per_thread(), vec![0xffff_ffff]);
+         assert_eq!(backend.get_config(0, 0), vec![]);

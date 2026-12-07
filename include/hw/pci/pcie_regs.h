@@ -134,6 +134,10 @@ typedef enum PCIExpLinkWidth {
                                          PCI_ERR_ROOT_NONFATAL_RCV |    \
                                          PCI_ERR_ROOT_FATAL_RCV)
 
+/* DPC Root Port Extensions with the mandatory four-DWORD TLP header log. */
+#define PCI_EXP_DPC_VER                1
+#define PCI_EXP_DPC_SIZEOF             0x30
+
 #define PCI_ERR_UNC_SUPPORTED           (PCI_ERR_UNC_DLP |              \
                                          PCI_ERR_UNC_SDN |              \
                                          PCI_ERR_UNC_POISON_TLP |       \

@@ -19,4 +19,13 @@ GTAGS
 *.depend_raw
 *.swp
 *.patch
+!/scripts/cangyao-vsock-backend.patch
+!/scripts/cangyao-vhost-user-rng-backend.patch
+!/scripts/cangyao-vhost-user-scsi-backend.patch
+!/scripts/cangyao-vhost-user-gpio-mock-backend.patch
+!/scripts/cangyao-vhost-user-i2c-mock-backend.patch
+!/scripts/cangyao-vhost-user-input-backend.patch
+!/scripts/cangyao-vhost-user-sound-backend.patch
+!/scripts/cangyao-vhost-user-spi-kernel-test-child.patch
+!/scripts/cangyao-vhost-user-spi-mock-backend.patch
 *.gcov

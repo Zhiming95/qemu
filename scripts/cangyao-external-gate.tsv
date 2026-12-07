@@ -1,0 +1,56 @@
+# cangyao-external-gate-matrix-v1
+model	verdict	evidence
+scsi-block	EXTERNAL_GATE_VERIFIED	refused: cannot get SG_IO version number: Operation not supported
+scsi-generic	EXTERNAL_GATE_VERIFIED	refused: cannot get SG_IO version number: Operation not supported
+u2f-passthru	EXTERNAL_GATE_VERIFIED	refused: u2f-passthru: Failed to find a U2F USB device
+usb-host	EXTERNAL_GATE_VERIFIED	refused: Could not open '{nonexistent}/usb': No such file or directory
+vfio-pci	EXTERNAL_GATE_VERIFIED	refused: vfio /sys/bus/pci/devices/0000:ff:1f.7: no such host device: No such file or directory
+vfio-pci-nohotplug	EXTERNAL_GATE_VERIFIED	refused: vfio /sys/bus/pci/devices/0000:ff:1f.7: no such host device: No such file or directory
+vfio-user-pci	EXTERNAL_GATE_VERIFIED	refused: Failed to connect to '{nonexistent}/vfio-user.sock': No such file or directory
+vhost-scsi	EXTERNAL_GATE_VERIFIED	via vhost-scsi-pci; refused: Could not open '/dev/vhost-scsi'
+vhost-scsi-pci	EXTERNAL_GATE_VERIFIED	refused: Could not open '/dev/vhost-scsi'
+vhost-scsi-pci-non-transitional	EXTERNAL_GATE_VERIFIED	refused: Could not open '/dev/vhost-scsi'
+vhost-scsi-pci-transitional	EXTERNAL_GATE_VERIFIED	refused: Could not open '/dev/vhost-scsi'
+vhost-user-blk	EXTERNAL_ATTACH_VERIFIED	core under vhost-user-blk-pci against a live contrib/vhost-user-blk backend 1af4:1001 class=010000
+vhost-user-blk-pci	EXTERNAL_ATTACH_VERIFIED	realized against a live contrib/vhost-user-blk backend 1af4:1001 class=010000
+vhost-user-blk-pci-non-transitional	EXTERNAL_ATTACH_VERIFIED	realized against a live contrib/vhost-user-blk backend 1af4:1042 class=010000
+vhost-user-blk-pci-transitional	EXTERNAL_ATTACH_VERIFIED	realized against a live contrib/vhost-user-blk backend 1af4:1001 class=010000
+vhost-user-fs-device	EXTERNAL_GATE_VERIFIED	via vhost-user-fs-pci; refused: missing chardev
+vhost-user-fs-pci	EXTERNAL_GATE_VERIFIED	refused: missing chardev
+vhost-user-gpio-device	EXTERNAL_GATE_VERIFIED	via vhost-user-gpio-pci; refused: vhost-user-base: missing chardev
+vhost-user-gpio-pci	EXTERNAL_GATE_VERIFIED	refused: vhost-user-base: missing chardev
+vhost-user-gpu	EXTERNAL_GATE_VERIFIED	via vhost-user-gpu-pci; refused: Failed to set msg fds.
+vhost-user-gpu-pci	EXTERNAL_GATE_VERIFIED	refused: Failed to set msg fds.
+vhost-user-i2c-device	EXTERNAL_GATE_VERIFIED	via vhost-user-i2c-pci; refused: vhost-user-base: missing chardev
+vhost-user-i2c-pci	EXTERNAL_GATE_VERIFIED	refused: vhost-user-base: missing chardev
+vhost-user-input	EXTERNAL_GATE_VERIFIED	via vhost-user-input-pci; refused: vhost-user-base: missing chardev
+vhost-user-input-pci	EXTERNAL_GATE_VERIFIED	refused: vhost-user-base: missing chardev
+vhost-user-rng	EXTERNAL_GATE_VERIFIED	via vhost-user-rng-pci; refused: vhost-user-base: missing chardev
+vhost-user-rng-pci	EXTERNAL_GATE_VERIFIED	refused: vhost-user-base: missing chardev
+vhost-user-scsi	EXTERNAL_GATE_VERIFIED	via vhost-user-scsi-pci; refused: vhost-user-scsi: missing chardev
+vhost-user-scsi-pci	EXTERNAL_GATE_VERIFIED	refused: vhost-user-scsi: missing chardev
+vhost-user-scsi-pci-non-transitional	EXTERNAL_GATE_VERIFIED	refused: vhost-user-scsi: missing chardev
+vhost-user-scsi-pci-transitional	EXTERNAL_GATE_VERIFIED	refused: vhost-user-scsi: missing chardev
+vhost-user-snd	EXTERNAL_GATE_VERIFIED	via vhost-user-snd-pci; refused: vhost-user-base: missing chardev
+vhost-user-snd-pci	EXTERNAL_GATE_VERIFIED	refused: vhost-user-base: missing chardev
+vhost-user-spi-device	EXTERNAL_GATE_VERIFIED	via vhost-user-spi-pci; refused: vhost-user-base: missing chardev
+vhost-user-spi-pci	EXTERNAL_GATE_VERIFIED	refused: vhost-user-base: missing chardev
+vhost-user-test-device	EXTERNAL_GATE_VERIFIED	via vhost-user-test-device-pci; refused: vhost-user-base: missing chardev
+vhost-user-test-device-pci	EXTERNAL_GATE_VERIFIED	refused: vhost-user-base: missing chardev
+vhost-user-vga	EXTERNAL_GATE_VERIFIED	refused: Failed to set msg fds.
+vhost-user-vsock-device	EXTERNAL_GATE_VERIFIED	via vhost-user-vsock-pci; refused: missing chardev
+vhost-user-vsock-pci	EXTERNAL_GATE_VERIFIED	refused: missing chardev
+vhost-user-vsock-pci-non-transitional	EXTERNAL_GATE_VERIFIED	refused: missing chardev
+vhost-vdpa-device	EXTERNAL_GATE_VERIFIED	via vhost-vdpa-device-pci; refused: Could not open '{nonexistent}/vhost-vdpa': No such file or directory
+vhost-vdpa-device-pci	EXTERNAL_GATE_VERIFIED	refused: Could not open '{nonexistent}/vhost-vdpa': No such file or directory
+vhost-vdpa-device-pci-non-transitional	EXTERNAL_GATE_VERIFIED	refused: Could not open '{nonexistent}/vhost-vdpa': No such file or directory
+vhost-vdpa-device-pci-transitional	EXTERNAL_GATE_VERIFIED	refused: Could not open '{nonexistent}/vhost-vdpa': No such file or directory
+vhost-vsock-device	EXTERNAL_GATE_VERIFIED	via vhost-vsock-pci; refused: Could not open '/dev/vhost-vsock'
+vhost-vsock-pci	EXTERNAL_GATE_VERIFIED	refused: Could not open '/dev/vhost-vsock'
+vhost-vsock-pci-non-transitional	EXTERNAL_GATE_VERIFIED	refused: Could not open '/dev/vhost-vsock'
+virtio-9p-device	EXTERNAL_GATE_VERIFIED	via virtio-9p-pci; refused: cannot initialize fsdev 'catfs': Could not open '{nonexistent}/9p-root': No such file or directory
+virtio-9p-pci	EXTERNAL_GATE_VERIFIED	refused: cannot initialize fsdev 'catfs': Could not open '{nonexistent}/9p-root': No such file or directory
+virtio-9p-pci-non-transitional	EXTERNAL_GATE_VERIFIED	refused: cannot initialize fsdev 'catfs': Could not open '{nonexistent}/9p-root': No such file or directory
+virtio-9p-pci-transitional	EXTERNAL_GATE_VERIFIED	refused: cannot initialize fsdev 'catfs': Could not open '{nonexistent}/9p-root': No such file or directory
+virtio-input-host-device	EXTERNAL_GATE_VERIFIED	via virtio-input-host-pci; refused: Could not open '{nonexistent}/event': No such file or directory
+virtio-input-host-pci	EXTERNAL_GATE_VERIFIED	refused: Could not open '{nonexistent}/event': No such file or directory

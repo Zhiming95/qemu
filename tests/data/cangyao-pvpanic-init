@@ -1,0 +1,41 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# This file is installed as /init in the pvpanic-pci test initramfs.
+# It deliberately exits as PID 1 so Linux enters its real panic path.
+
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+
+pvpanic_events_file=
+for device in /sys/bus/pci/drivers/pvpanic-pci/*; do
+    if [ -f "$device/events" ]; then
+        pvpanic_events_file=$device/events
+        break
+    fi
+done
+
+[ -n "$pvpanic_events_file" ] || {
+    echo 'CANGYAO_PVPANIC_BOUND=0'
+    exit 1
+}
+
+pvpanic_device=${pvpanic_events_file%/events}
+capability=$(cat "$pvpanic_device/capability")
+events_before=$(cat "$pvpanic_events_file")
+echo 'CANGYAO_PVPANIC_BOUND=1'
+echo "CANGYAO_PVPANIC_SYSFS_PATH=$pvpanic_device"
+echo "CANGYAO_PVPANIC_CAPABILITY=$capability"
+echo "CANGYAO_PVPANIC_EVENTS_BEFORE=$events_before"
+
+case " $(cat /proc/cmdline) " in
+*' pvpanic-events=0 '*)
+    echo 0 >"$pvpanic_events_file"
+    ;;
+esac
+
+events_after=$(cat "$pvpanic_events_file")
+echo "CANGYAO_PVPANIC_EVENTS=$events_after"
+echo 'CANGYAO_PVPANIC_PANIC_TRIGGER=pid1-exit'
+sync
+exit 1

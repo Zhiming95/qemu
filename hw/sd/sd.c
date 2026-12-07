@@ -194,7 +194,8 @@ struct SDState {
 
     uint64_t data_start;
     uint32_t data_offset;
-    size_t data_size;
+    uint32_t data_size;
+    bool data_size_migrated;
     uint8_t data[512];
     struct {
         uint32_t write_counter;
@@ -924,7 +925,7 @@ static void sd_reset(DeviceState *dev)
         sect = 0;
     }
     size = sect << HWBLOCK_SHIFT;
-    if (sd_is_emmc(sd)) {
+    if (sd_is_emmc(sd) && sd->blk) {
         size -= sd->boot_part_size * 2 + sd->rpmb_part_size;
     }
 
@@ -1021,7 +1022,7 @@ static bool vmstate_needed_for_rpmb(void *opaque)
 }
 
 static const VMStateDescription emmc_rpmb_vmstate = {
-    .name = "sd-card/ext_csd_modes-state",
+    .name = "sd-card/rpmb-state",
     .version_id = 1,
     .minimum_version_id = 1,
     .needed = vmstate_needed_for_rpmb,
@@ -1068,7 +1069,174 @@ static int sd_vmstate_pre_load(void *opaque)
      * is included, this will be replaced by the state restore.
      */
     sd_ocr_powerup(sd);
+    sd->data_size_migrated = false;
 
+    return 0;
+}
+
+static bool vmstate_needed_for_sd_data_size(void *opaque)
+{
+    SDState *sd = opaque;
+
+    return (sd->state == sd_receivingdata_state ||
+            sd->state == sd_sendingdata_state) &&
+           sd->current_cmd != 18 && sd->current_cmd != 25;
+}
+
+static int sd_data_size_post_load(void *opaque, int version_id)
+{
+    SDState *sd = opaque;
+
+    sd->data_size_migrated = true;
+    return 0;
+}
+
+static const VMStateDescription sd_data_size_vmstate = {
+    .name = "sd-card/data-size-state",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = vmstate_needed_for_sd_data_size,
+    .post_load = sd_data_size_post_load,
+    .fields = (const VMStateField[]) {
+        VMSTATE_UINT32(data_size, SDState),
+        VMSTATE_END_OF_LIST()
+    },
+};
+
+static int sd_vmstate_post_load(void *opaque, int version_id)
+{
+    SDState *sd = opaque;
+    uint32_t data_size;
+    bool receiving;
+    bool sending;
+
+    /* blk_len is not command-local and may be used after any restored state. */
+    if (sd->blk_len > sizeof(sd->data)) {
+        return -EINVAL;
+    }
+
+    receiving = sd->state == sd_receivingdata_state;
+    sending = sd->state == sd_sendingdata_state;
+    if (!receiving && !sending) {
+        return 0;
+    }
+
+    /* The ACMD prefix is consumed before any data command is dispatched. */
+    if (sd->expecting_acmd) {
+        return -EINVAL;
+    }
+
+    if (receiving) {
+        switch (sd->current_cmd) {
+        case 24: /* CMD24: WRITE_SINGLE_BLOCK */
+            data_size = sd->blk_len ?: sizeof(sd->data);
+            break;
+        case 25: /* CMD25: WRITE_MULTIPLE_BLOCK */
+            data_size = sd->blk_len;
+            break;
+        case 26: /* eMMC CMD26: PROGRAM_CID */
+            if (!sd_is_emmc(sd)) {
+                return -EINVAL;
+            }
+            data_size = sizeof(sd->cid);
+            break;
+        case 27: /* CMD27: PROGRAM_CSD */
+            data_size = sizeof(sd->csd);
+            break;
+        case 42: /* CMD42: LOCK_UNLOCK */
+        case 56: /* CMD56: GEN_CMD */
+            data_size = sizeof(sd->data);
+            break;
+        default:
+            return -EINVAL;
+        }
+    } else {
+        switch (sd->current_cmd) {
+        case 6: /* SD CMD6: SWITCH_FUNCTION */
+            if (sd_is_emmc(sd)) {
+                return -EINVAL;
+            }
+            data_size = 64;
+            break;
+        case 8: /* eMMC CMD8: SEND_EXT_CSD */
+            if (!sd_is_emmc(sd)) {
+                return -EINVAL;
+            }
+            data_size = sizeof(sd->ext_csd);
+            break;
+        case 9: /* SPI CMD9: SEND_CSD */
+        case 10: /* SPI CMD10: SEND_CID */
+            if (!sd_is_spi(sd)) {
+                return -EINVAL;
+            }
+            data_size = sizeof(sd->cid);
+            break;
+        case 13: /* ACMD13: SD_STATUS */
+            if (sd_is_emmc(sd)) {
+                return -EINVAL;
+            }
+            data_size = sizeof(sd->sd_status);
+            break;
+        case 17: /* CMD17: READ_SINGLE_BLOCK */
+            data_size = sd->blk_len ?: sizeof(sd->data);
+            break;
+        case 18: /* CMD18: READ_MULTIPLE_BLOCK */
+            data_size = sd_blk_len(sd);
+            break;
+        case 19: /* SD CMD19: SEND_TUNING_BLOCK */
+            if (sd_is_emmc(sd)) {
+                return -EINVAL;
+            }
+            data_size = sizeof(sd_tuning_block_pattern4);
+            break;
+        case 22: /* ACMD22: SEND_NUM_WR_BLOCKS */
+            if (sd_is_emmc(sd)) {
+                return -EINVAL;
+            }
+            data_size = sizeof(sd->blk_written);
+            break;
+        case 30: /* CMD30: SEND_WRITE_PROT */
+            data_size = sizeof(uint32_t);
+            break;
+        case 51: /* ACMD51: SEND_SCR */
+            if (sd_is_emmc(sd)) {
+                return -EINVAL;
+            }
+            data_size = sizeof(sd->scr);
+            break;
+        case 56: /* CMD56: GEN_CMD */
+            data_size = sizeof(sd->data);
+            break;
+        default:
+            return -EINVAL;
+        }
+    }
+
+    if (!data_size || data_size > sizeof(sd->data) ||
+        sd->data_offset >= data_size ||
+        ((sd->current_cmd == 17 || sd->current_cmd == 18 ||
+          sd->current_cmd == 25) &&
+         sd_blk_len(sd) == 0) ||
+        ((sd->current_cmd == 17 || sd->current_cmd == 18 ||
+          sd->current_cmd == 24 || sd->current_cmd == 25) &&
+         sd_blk_len(sd) > sizeof(sd->data))) {
+        return -EINVAL;
+    }
+
+    /* v2 did not serialize data_size. New senders include it only for
+     * commands whose active transfer length cannot be safely derived. Old
+     * receivers cannot reconstruct it and must reject these active streams. */
+    if (sd->data_size_migrated) {
+        if (sd->data_size != data_size) {
+            return -EINVAL;
+        }
+    } else {
+        /* Old CMD56 senders retained a stale size when starting a read. */
+        if (sending && sd->current_cmd == 56) {
+            return -EINVAL;
+        }
+        sd->data_size = data_size;
+    }
     return 0;
 }
 
@@ -1077,6 +1245,7 @@ static const VMStateDescription sd_vmstate = {
     .version_id = 2,
     .minimum_version_id = 2,
     .pre_load = sd_vmstate_pre_load,
+    .post_load = sd_vmstate_post_load,
     .fields = (const VMStateField[]) {
         VMSTATE_UNUSED(4),
         VMSTATE_INT32(state, SDState),
@@ -1108,26 +1277,42 @@ static const VMStateDescription sd_vmstate = {
         &sd_ocr_vmstate,
         &emmc_extcsd_vmstate,
         &emmc_rpmb_vmstate,
+        &sd_data_size_vmstate,
         NULL
     },
 };
 
-static void sd_blk_read(SDState *sd, uint64_t addr, uint32_t len)
+static bool sd_blk_read(SDState *sd, uint64_t addr, uint32_t len)
 {
+    int ret;
+
     trace_sdcard_read_block(addr, len);
     addr += sd_part_offset(sd);
-    if (!sd->blk || blk_pread(sd->blk, addr, len, sd->data, 0) < 0) {
+    ret = sd->blk ? blk_pread(sd->blk, addr, len, sd->data, 0) : -ENOMEDIUM;
+    if (ret < 0) {
         fprintf(stderr, "sd_blk_read: read error on host side\n");
+        memset(sd->data, 0, len);
+        sd->card_status |= R_CSR_ERROR_MASK;
+        return false;
     }
+
+    return true;
 }
 
-static void sd_blk_write(SDState *sd, uint64_t addr, uint32_t len)
+static bool sd_blk_write(SDState *sd, uint64_t addr, uint32_t len)
 {
+    int ret;
+
     trace_sdcard_write_block(addr, len);
     addr += sd_part_offset(sd);
-    if (!sd->blk || blk_pwrite(sd->blk, addr, len, sd->data, 0) < 0) {
+    ret = sd->blk ? blk_pwrite(sd->blk, addr, len, sd->data, 0) : -ENOMEDIUM;
+    if (ret < 0) {
         fprintf(stderr, "sd_blk_write: write error on host side\n");
+        sd->card_status |= R_CSR_ERROR_MASK;
+        return false;
     }
+
+    return true;
 }
 
 static bool rpmb_calc_hmac(SDState *sd, const RPMBDataFrame *frame,
@@ -1211,6 +1396,14 @@ static void emmc_rpmb_blk_read(SDState *sd, uint64_t addr, uint32_t len)
             curr_block += lduw_be_p(&sd->rpmb.result.block_count);
             curr_block -= sd->multi_blk_cnt;
         }
+        if ((uint64_t)curr_block * RPMB_DATA_LEN + RPMB_DATA_LEN >
+            sd->rpmb_part_size) {
+            memset(sd->rpmb.result.data, 0, sizeof(sd->rpmb.result.data));
+            stw_be_p(&sd->rpmb.result.result,
+                     RPMB_RESULT_ADDRESS_FAILURE
+                     | (result & RPMB_RESULT_COUTER_EXPIRED));
+            goto read_done;
+        }
         addr = curr_block * RPMB_DATA_LEN + sd_part_offset(sd);
         if (blk_pread(sd->blk, addr, RPMB_DATA_LEN,
                       sd->rpmb.result.data, 0) < 0) {
@@ -1232,6 +1425,7 @@ static void emmc_rpmb_blk_read(SDState *sd, uint64_t addr, uint32_t len)
         memset(sd->rpmb.result.data, 0, sizeof(sd->rpmb.result.data));
         stw_be_p(&sd->rpmb.result.result, RPMB_RESULT_AUTH_FAILURE);
     }
+read_done:
     memcpy(sd->data, &sd->rpmb.result, sizeof(sd->rpmb.result));
 
     trace_sdcard_rpmb_read_block(resp, curr_block,
@@ -1289,6 +1483,11 @@ static void emmc_rpmb_blk_write(SDState *sd, uint64_t addr, uint32_t len)
             stw_be_p(&sd->rpmb.result.result, RPMB_RESULT_COUNTER_FAILURE);
             break;
         }
+        if ((uint64_t)lduw_be_p(&frame->address) * RPMB_DATA_LEN +
+            RPMB_DATA_LEN > sd->rpmb_part_size) {
+            stw_be_p(&sd->rpmb.result.result, RPMB_RESULT_ADDRESS_FAILURE);
+            break;
+        }
         sd->rpmb.result.address = frame->address;
         addr = lduw_be_p(&frame->address) * RPMB_DATA_LEN + sd_part_offset(sd);
         if (blk_pwrite(sd->blk, addr, RPMB_DATA_LEN, frame->data, 0) < 0) {
@@ -1313,6 +1512,27 @@ exit:
                  lduw_be_p(&sd->rpmb.result.result) | RPMB_RESULT_COUTER_EXPIRED);
     }
     trace_sdcard_rpmb_write_block(req, lduw_be_p(&sd->rpmb.result.result));
+}
+
+static uint64_t sd_active_partition_limit(SDState *sd);
+
+static bool emmc_rpmb_selected(SDState *sd)
+{
+    return sd_is_emmc(sd) &&
+        (sd->ext_csd[EXT_CSD_PART_CONFIG] & EXT_CSD_PART_CONFIG_ACC_MASK) ==
+        EXT_CSD_PART_CONFIG_ACC_RPMB;
+}
+
+static bool sd_rpmb_generic_access(SDState *sd, SDRequest req)
+{
+    if (!emmc_rpmb_selected(sd)) {
+        return false;
+    }
+
+    sd->card_status |= ILLEGAL_COMMAND;
+    qemu_log_mask(LOG_GUEST_ERROR,
+                  "eMMC RPMB: unauthenticated CMD%i rejected\n", req.cmd);
+    return true;
 }
 
 static void sd_erase(SDState *sd)
@@ -1340,8 +1560,15 @@ static void sd_erase(SDState *sd)
         sdsc = false;
     }
 
-    if (erase_start > sd->size || erase_end > sd->size) {
+    uint64_t limit = sd_active_partition_limit(sd);
+
+    if (erase_start > erase_end || erase_start >= limit ||
+        erase_end >= limit || limit - erase_end < erase_len) {
         sd->card_status |= OUT_OF_RANGE;
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "eMMC erase range [0x%" PRIx64 ", 0x%" PRIx64
+                      "] exceeds partition size 0x%" PRIx64
+                      " (OUT_OF_RANGE)\n", erase_start, erase_end, limit);
         sd->erase_start = INVALID_ADDRESS;
         sd->erase_end = INVALID_ADDRESS;
         return;
@@ -1431,7 +1658,11 @@ static void emmc_function_switch(SDState *sd, uint32_t arg)
     if (index == EXT_CSD_PART_CONFIG) {
         uint8_t part = b & EXT_CSD_PART_CONFIG_ACC_MASK;
 
-        if (((part == EXT_CSD_PART_CONFIG_ACC_BOOT1 ||
+        if ((part != EXT_CSD_PART_CONFIG_ACC_DEFAULT &&
+             part != EXT_CSD_PART_CONFIG_ACC_BOOT1 &&
+             part != EXT_CSD_PART_CONFIG_ACC_BOOT2 &&
+             part != EXT_CSD_PART_CONFIG_ACC_RPMB) ||
+            ((part == EXT_CSD_PART_CONFIG_ACC_BOOT1 ||
               part == EXT_CSD_PART_CONFIG_ACC_BOOT2) && !sd->boot_part_size) ||
             (part == EXT_CSD_PART_CONFIG_ACC_RPMB && !sd->rpmb_part_size)) {
             qemu_log_mask(LOG_GUEST_ERROR,
@@ -1552,13 +1783,34 @@ static void sd_lock_command(SDState *sd)
         sd->card_status &= ~CARD_IS_LOCKED;
 }
 
+static uint64_t sd_active_partition_limit(SDState *sd)
+{
+    uint64_t limit = sd->size;
+    unsigned part;
+
+    if (sd_is_emmc(sd)) {
+        part = sd->ext_csd[EXT_CSD_PART_CONFIG] &
+               EXT_CSD_PART_CONFIG_ACC_MASK;
+        if (part == EXT_CSD_PART_CONFIG_ACC_BOOT1 ||
+            part == EXT_CSD_PART_CONFIG_ACC_BOOT2) {
+            limit = sd->boot_part_size;
+        } else if (part == EXT_CSD_PART_CONFIG_ACC_RPMB) {
+            limit = sd->rpmb_part_size;
+        }
+    }
+
+    return limit;
+}
+
 static bool address_in_range(SDState *sd, const char *desc,
                              uint64_t addr, uint32_t length)
 {
-    if (addr + length > sd->size) {
+    uint64_t limit = sd_active_partition_limit(sd);
+
+    if (addr > limit || length > limit - addr) {
         qemu_log_mask(LOG_GUEST_ERROR,
-                      "%s offset %"PRIu64" > card %"PRIu64" [%%%u]\n",
-                      desc, addr, sd->size, length);
+                      "%s offset %"PRIu64" > partition %"PRIu64" [%%%u]\n",
+                      desc, addr, limit, length);
         sd->card_status |= ADDRESS_ERROR;
         return false;
     }
@@ -1640,9 +1892,8 @@ static sd_rsp_type_t sd_cmd_to_sendingdata(SDState *sd, SDRequest req,
         assert(size > 0 && size <= sizeof(sd->data));
         memcpy(sd->data, data, size);
     }
-    if (size) {
-        sd->data_size = size;
-    }
+    /* A zero-size command uses the whole data buffer, like receive commands. */
+    sd->data_size = size ?: sizeof(sd->data);
     return sd_r1;
 }
 
@@ -1960,7 +2211,7 @@ static sd_rsp_type_t sd_cmd_SET_BLOCKLEN(SDState *sd, SDRequest req)
     if (sd->state != sd_transfer_state) {
         return sd_invalid_state_for_cmd(sd, req);
     }
-    if (req.arg > (1 << HWBLOCK_SHIFT)) {
+    if (req.arg == 0 || req.arg > (1 << HWBLOCK_SHIFT)) {
         sd->card_status |= BLOCK_LEN_ERROR;
     } else {
         trace_sdcard_set_blocklen(req.arg);
@@ -1977,6 +2228,10 @@ static sd_rsp_type_t sd_cmd_READ_SINGLE_BLOCK(SDState *sd, SDRequest req)
 
     if (sd->state != sd_transfer_state) {
         return sd_invalid_state_for_cmd(sd, req);
+    }
+
+    if (sd_rpmb_generic_access(sd, req)) {
+        return sd_illegal;
     }
 
     addr = sd_req_get_address(sd, req);
@@ -2027,6 +2282,10 @@ static sd_rsp_type_t sd_cmd_WRITE_SINGLE_BLOCK(SDState *sd, SDRequest req)
 
     if (sd->state != sd_transfer_state) {
         return sd_invalid_state_for_cmd(sd, req);
+    }
+
+    if (sd_rpmb_generic_access(sd, req)) {
+        return sd_illegal;
     }
 
     addr = sd_req_get_address(sd, req);
@@ -2130,6 +2389,9 @@ static sd_rsp_type_t sd_cmd_ERASE_WR_BLK_START(SDState *sd, SDRequest req)
     if (sd->state != sd_transfer_state) {
         return sd_invalid_state_for_cmd(sd, req);
     }
+    if (sd_rpmb_generic_access(sd, req)) {
+        return sd_illegal;
+    }
     sd->erase_start = req.arg;
     return sd_r1;
 }
@@ -2140,6 +2402,9 @@ static sd_rsp_type_t sd_cmd_ERASE_WR_BLK_END(SDState *sd, SDRequest req)
     if (sd->state != sd_transfer_state) {
         return sd_invalid_state_for_cmd(sd, req);
     }
+    if (sd_rpmb_generic_access(sd, req)) {
+        return sd_illegal;
+    }
     sd->erase_end = req.arg;
     return sd_r1;
 }
@@ -2149,6 +2414,9 @@ static sd_rsp_type_t sd_cmd_ERASE(SDState *sd, SDRequest req)
 {
     if (sd->state != sd_transfer_state) {
         return sd_invalid_state_for_cmd(sd, req);
+    }
+    if (sd_rpmb_generic_access(sd, req)) {
+        return sd_illegal;
     }
     if (sd->csd[14] & 0x30) {
         sd->card_status |= WP_VIOLATION;
@@ -2664,15 +2932,19 @@ static void sd_write_byte(SDState *sd, uint8_t value)
         if (sd_generic_write_byte(sd, value)) {
             /* TODO: Check CRC before committing */
             sd->state = sd_programming_state;
-            sd_blk_write(sd, sd->data_start, sd->data_offset);
-            sd->blk_written ++;
-            sd->csd[14] |= 0x40;
+            if (sd_blk_write(sd, sd->data_start, sd->data_offset)) {
+                sd->blk_written++;
+                sd->csd[14] |= 0x40;
+            }
             /* Bzzzzzzztt .... Operation complete.  */
             sd->state = sd_transfer_state;
         }
         break;
 
     case 25:  /* CMD25:  WRITE_MULTIPLE_BLOCK */
+    {
+        bool write_success;
+
         if (sd->data_offset == 0) {
             /* Start of the block - let's check the address is valid */
             if (!address_in_range(sd, "WRITE_MULTIPLE_BLOCK",
@@ -2694,13 +2966,17 @@ static void sd_write_byte(SDState *sd, uint8_t value)
                     & EXT_CSD_PART_CONFIG_ACC_MASK;
             if (partition_access == EXT_CSD_PART_CONFIG_ACC_RPMB) {
                 emmc_rpmb_blk_write(sd, sd->data_start, sd->data_offset);
+                write_success = true;
             } else {
-                sd_blk_write(sd, sd->data_start, sd->data_offset);
+                write_success = sd_blk_write(sd, sd->data_start,
+                                             sd->data_offset);
             }
-            sd->blk_written++;
+            if (write_success) {
+                sd->blk_written++;
+                sd->csd[14] |= 0x40;
+            }
             sd->data_start += sd->blk_len;
             sd->data_offset = 0;
-            sd->csd[14] |= 0x40;
 
             /* Bzzzzzzztt .... Operation complete.  */
             if (sd->multi_blk_cnt != 0) {
@@ -2714,6 +2990,7 @@ static void sd_write_byte(SDState *sd, uint8_t value)
             sd->state = sd_receivingdata_state;
         }
         break;
+    }
 
     case 26:  /* CMD26:  PROGRAM_CID */
         if (sd_generic_write_byte(sd, value)) {

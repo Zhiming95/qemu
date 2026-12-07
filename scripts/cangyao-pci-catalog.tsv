@@ -1,0 +1,139 @@
+# cangyao-pci-catalog-matrix-v1
+model	verdict	identity
+AC97	ECAM_CONFIG_VERIFIED	8086:2415 class=040100
+ES1370	ECAM_CONFIG_VERIFIED	1274:5000 class=040100
+VGA	ECAM_CONFIG_VERIFIED	1234:1111 class=030000
+am53c974	ECAM_CONFIG_VERIFIED	1022:2020 class=010000
+ati-vga	ECAM_CONFIG_VERIFIED	1002:5046 class=030000
+bochs-display	ECAM_CONFIG_VERIFIED	1234:1111 class=038000
+cirrus-vga	ECAM_CONFIG_VERIFIED	1013:00b8 class=030000
+dc390	ECAM_CONFIG_VERIFIED	1022:2020 class=010000
+e1000	ECAM_CONFIG_VERIFIED	8086:100e class=020000
+e1000-82544gc	ECAM_CONFIG_VERIFIED	8086:100c class=020000
+e1000-82545em	ECAM_CONFIG_VERIFIED	8086:100f class=020000
+e1000e	ECAM_CONFIG_VERIFIED	8086:10d3 class=020000
+edu	ECAM_CONFIG_VERIFIED	1234:11e8 class=00ff00 ident=0x010000ed inv=ok 7!=5040
+emmc	BUS_CHILD_VERIFIED	on a sdhci-bus bus
+hda-duplex	BUS_CHILD_VERIFIED	on a HDA bus
+hda-micro	BUS_CHILD_VERIFIED	on a HDA bus
+hda-output	BUS_CHILD_VERIFIED	on a HDA bus
+i2c-ddc	BUS_CHILD_VERIFIED	on a i2c-bus bus
+i2c-echo	BUS_CHILD_VERIFIED	on a i2c-bus bus
+i6300esb	ECAM_CONFIG_VERIFIED	8086:25ab class=088000
+i82550	ECAM_CONFIG_VERIFIED	8086:1209 class=020000
+i82551	ECAM_CONFIG_VERIFIED	8086:1209 class=020000
+i82557a	ECAM_CONFIG_VERIFIED	8086:1229 class=020000
+i82557b	ECAM_CONFIG_VERIFIED	8086:1229 class=020000
+i82557c	ECAM_CONFIG_VERIFIED	8086:1229 class=020000
+i82558a	ECAM_CONFIG_VERIFIED	8086:1229 class=020000
+i82558b	ECAM_CONFIG_VERIFIED	8086:1229 class=020000
+i82559a	ECAM_CONFIG_VERIFIED	8086:1229 class=020000
+i82559b	ECAM_CONFIG_VERIFIED	8086:1229 class=020000
+i82559c	ECAM_CONFIG_VERIFIED	8086:1229 class=020000
+i82559er	ECAM_CONFIG_VERIFIED	8086:1209 class=020000
+i82562	ECAM_CONFIG_VERIFIED	8086:1209 class=020000
+i82801	ECAM_CONFIG_VERIFIED	8086:2449 class=020000
+i82801b11-bridge	ECAM_CONFIG_VERIFIED	8086:244e class=060401
+ich9-ahci	ECAM_CONFIG_VERIFIED	8086:2922 class=010601
+ich9-intel-hda	ECAM_CONFIG_VERIFIED	8086:293e class=040300
+ich9-usb-ehci1	ECAM_CONFIG_VERIFIED	8086:293a class=0c0320
+ich9-usb-ehci2	ECAM_CONFIG_VERIFIED	8086:293c class=0c0320
+ich9-usb-uhci1	ECAM_CONFIG_VERIFIED	8086:2934 class=0c0300
+ich9-usb-uhci2	ECAM_CONFIG_VERIFIED	8086:2935 class=0c0300
+ich9-usb-uhci3	ECAM_CONFIG_VERIFIED	8086:2936 class=0c0300
+ich9-usb-uhci4	ECAM_CONFIG_VERIFIED	8086:2937 class=0c0300
+ich9-usb-uhci5	ECAM_CONFIG_VERIFIED	8086:2938 class=0c0300
+ich9-usb-uhci6	ECAM_CONFIG_VERIFIED	8086:2939 class=0c0300
+ide-cd	BUS_CHILD_VERIFIED	on a IDE bus
+ide-cf	BUS_CHILD_VERIFIED	on a IDE bus
+ide-hd	BUS_CHILD_VERIFIED	on a IDE bus
+igb	ECAM_CONFIG_VERIFIED	8086:10c9 class=020000
+intel-hda	ECAM_CONFIG_VERIFIED	8086:2668 class=040300
+ioh3420	ECAM_CONFIG_VERIFIED	8086:3420 class=060400
+iommu-testdev	ECAM_CONFIG_VERIFIED	1b36:0005 class=00ff00
+ipoctal232	BUS_CHILD_VERIFIED	on a IndustryPack bus
+ivshmem-doorbell	ECAM_CONFIG_VERIFIED	1af4:1110 class=050000
+ivshmem-plain	ECAM_CONFIG_VERIFIED	1af4:1110 class=050000
+kvaser_pci	ECAM_CONFIG_VERIFIED	10e8:8406 class=ff0000
+lsi53c810	ECAM_CONFIG_VERIFIED	1000:0001 class=010000
+lsi53c895a	ECAM_CONFIG_VERIFIED	1000:0012 class=010000
+megasas	ECAM_CONFIG_VERIFIED	1000:0060 class=010400
+megasas-gen2	ECAM_CONFIG_VERIFIED	1000:0079 class=010400
+mioe3680_pci	ECAM_CONFIG_VERIFIED	13fe:c302 class=0c0900
+mptsas1068	ECAM_CONFIG_VERIFIED	1000:0054 class=010000
+ne2k_pci	ECAM_CONFIG_VERIFIED	10ec:8029 class=020000
+nec-usb-xhci	ECAM_CONFIG_VERIFIED	1033:0194 class=0c0330
+nvme-ns	BUS_CHILD_VERIFIED	on a nvme-bus bus
+nvme-subsys	BUS_CHILD_VERIFIED	standalone QOM object, no parent bus
+pca9535	BUS_CHILD_VERIFIED	on a i2c-bus bus
+pci-bridge	ECAM_CONFIG_VERIFIED	1b36:0001 class=060400
+pci-bridge-seat	ECAM_CONFIG_VERIFIED	1b36:000a class=060400
+pci-ohci	ECAM_CONFIG_VERIFIED	106b:003f class=0c0310
+pci-serial	ECAM_CONFIG_VERIFIED	1b36:0002 class=070002
+pci-serial-2x	ECAM_CONFIG_VERIFIED	1b36:0003 class=070002
+pci-serial-4x	ECAM_CONFIG_VERIFIED	1b36:0004 class=070002
+pci-testdev	ECAM_CONFIG_VERIFIED	1b36:0005 class=00ff00
+pcie-pci-bridge	ECAM_CONFIG_VERIFIED	1b36:000e class=060400
+pcm3680_pci	ECAM_CONFIG_VERIFIED	13fe:c002 class=0c0900
+pcnet	ECAM_CONFIG_VERIFIED	1022:2000 class=020000
+piix3-usb-uhci	ECAM_CONFIG_VERIFIED	8086:7020 class=0c0300
+piix4-usb-uhci	ECAM_CONFIG_VERIFIED	8086:7112 class=0c0300
+pvpanic-pci	ECAM_CONFIG_VERIFIED	1b36:0011 class=088000
+pvscsi	ECAM_CONFIG_VERIFIED	15ad:07c0 class=010000
+rocker	ECAM_CONFIG_VERIFIED	1b36:0006 class=028000
+rtl8139	ECAM_CONFIG_VERIFIED	10ec:8139 class=020000
+scsi-cd	BUS_CHILD_VERIFIED	on a SCSI bus
+scsi-hd	BUS_CHILD_VERIFIED	on a SCSI bus
+sd-card-spi	BUS_CHILD_VERIFIED	on a sdhci-bus bus
+sdhci-pci	ECAM_CONFIG_VERIFIED	1b36:0007 class=080501
+secondary-vga	ECAM_CONFIG_VERIFIED	1234:1111 class=038000
+tpci200	ECAM_CONFIG_VERIFIED	1498:30c8 class=068000
+tulip	ECAM_CONFIG_VERIFIED	1011:0019 class=020000
+ufs-lu	BUS_CHILD_VERIFIED	on a ufs-bus bus
+usb-audio	USB_ATTACH_VERIFIED	on the SoC xHCI (usb-bus.2)
+usb-bot	USB_ATTACH_VERIFIED	on the SoC xHCI (usb-bus.2)
+usb-braille	USB_ATTACH_VERIFIED	on the SoC xHCI (usb-bus.2)
+usb-ccid	USB_ATTACH_VERIFIED	on the SoC xHCI (usb-bus.2)
+usb-ehci	ECAM_CONFIG_VERIFIED	8086:24cd class=0c0320
+usb-hub	USB_ATTACH_VERIFIED	on the SoC xHCI (usb-bus.2)
+usb-kbd	USB_ATTACH_VERIFIED	on the SoC xHCI (usb-bus.2)
+usb-mouse	USB_ATTACH_VERIFIED	on the SoC xHCI (usb-bus.2)
+usb-mtp	USB_ATTACH_VERIFIED	on the SoC xHCI (usb-bus.2)
+usb-net	USB_ATTACH_VERIFIED	on the SoC xHCI (usb-bus.2)
+usb-serial	USB_ATTACH_VERIFIED	on the SoC xHCI (usb-bus.2)
+usb-storage	USB_ATTACH_VERIFIED	on the SoC xHCI (usb-bus.2)
+usb-tablet	USB_ATTACH_VERIFIED	on the SoC xHCI (usb-bus.2)
+usb-uas	USB_ATTACH_VERIFIED	on the SoC xHCI (usb-bus.2)
+usb-wacom-tablet	USB_ATTACH_VERIFIED	on the SoC xHCI (usb-bus.2)
+virtconsole	BUS_CHILD_VERIFIED	on a virtio-serial-bus bus
+virtio-balloon-device	VIRTIO_CORE_VERIFIED	core under virtio-balloon-pci 1af4:1002 class=00ff00
+virtio-balloon-pci	ECAM_CONFIG_VERIFIED	1af4:1002 class=00ff00
+virtio-balloon-pci-non-transitional	ECAM_CONFIG_VERIFIED	1af4:1045 class=00ff00
+virtio-balloon-pci-transitional	ECAM_CONFIG_VERIFIED	1af4:1002 class=00ff00
+virtio-blk-device	VIRTIO_CORE_VERIFIED	core under virtio-blk-pci 1af4:1001 class=010000
+virtio-blk-pci	ECAM_CONFIG_VERIFIED	1af4:1001 class=010000
+virtio-blk-pci-non-transitional	ECAM_CONFIG_VERIFIED	1af4:1042 class=010000
+virtio-blk-pci-transitional	ECAM_CONFIG_VERIFIED	1af4:1001 class=010000
+virtio-keyboard-device	VIRTIO_CORE_VERIFIED	core under virtio-keyboard-pci 1af4:1052 class=090000
+virtio-keyboard-pci	ECAM_CONFIG_VERIFIED	1af4:1052 class=090000
+virtio-mouse-device	VIRTIO_CORE_VERIFIED	core under virtio-mouse-pci 1af4:1052 class=090200
+virtio-mouse-pci	ECAM_CONFIG_VERIFIED	1af4:1052 class=090200
+virtio-multitouch-device	VIRTIO_CORE_VERIFIED	core under virtio-multitouch-pci 1af4:1052 class=098000
+virtio-multitouch-pci	ECAM_CONFIG_VERIFIED	1af4:1052 class=098000
+virtio-net-device	VIRTIO_CORE_VERIFIED	core under virtio-net-pci 1af4:1000 class=020000
+virtio-net-pci	ECAM_CONFIG_VERIFIED	1af4:1000 class=020000
+virtio-net-pci-non-transitional	ECAM_CONFIG_VERIFIED	1af4:1041 class=020000
+virtio-net-pci-transitional	ECAM_CONFIG_VERIFIED	1af4:1000 class=020000
+virtio-rng-pci-non-transitional	ECAM_CONFIG_VERIFIED	1af4:1044 class=00ff00
+virtio-rng-pci-transitional	ECAM_CONFIG_VERIFIED	1af4:1005 class=00ff00
+virtio-scsi-device	VIRTIO_CORE_VERIFIED	core under virtio-scsi-pci 1af4:1004 class=010000
+virtio-scsi-pci	ECAM_CONFIG_VERIFIED	1af4:1004 class=010000
+virtio-scsi-pci-non-transitional	ECAM_CONFIG_VERIFIED	1af4:1048 class=010000
+virtio-scsi-pci-transitional	ECAM_CONFIG_VERIFIED	1af4:1004 class=010000
+virtio-serial-pci-non-transitional	ECAM_CONFIG_VERIFIED	1af4:1043 class=078000
+virtio-serial-pci-transitional	ECAM_CONFIG_VERIFIED	1af4:1003 class=078000
+virtio-vga	ECAM_CONFIG_VERIFIED	1af4:1050 class=030000
+virtserialport	BUS_CHILD_VERIFIED	on a virtio-serial-bus bus
+vmxnet3	ECAM_CONFIG_VERIFIED	15ad:07b0 class=020000
+x3130-upstream	ECAM_CONFIG_VERIFIED	104c:8232 class=060400
+xio3130-downstream	ECAM_CONFIG_VERIFIED	104c:8233 class=060400

@@ -1,0 +1,79 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+
+mount -t proc proc /proc 2>/dev/null || true
+mount -t sysfs sysfs /sys 2>/dev/null || true
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+
+echo 'CANGYAO_VHOST_USER_RNG_LINUX=1'
+
+name=''
+virtio_device=''
+driver_name=''
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    name=''
+    if [ -r /sys/class/misc/hw_random/rng_current ]; then
+        name=$(cat /sys/class/misc/hw_random/rng_current)
+    fi
+    virtio_device=''
+    for candidate in /sys/bus/pci/devices/0000:00:06.0/virtio*; do
+        if [ -e "$candidate" ]; then
+            virtio_device=$candidate
+            break
+        fi
+    done
+    driver_name=''
+    if [ -n "$virtio_device" ] && [ -L "$virtio_device/driver" ]; then
+        driver_name=$(basename "$(readlink "$virtio_device/driver")")
+    fi
+    if [ "$name" = 'virtio_rng.0' ] && [ "$driver_name" = 'virtio_rng' ]; then
+        break
+    fi
+    sleep 1
+done
+echo "CANGYAO_VHOST_USER_RNG_CURRENT=$name"
+[ -n "$virtio_device" ] || {
+    echo 'CANGYAO_VHOST_USER_RNG_FAILURE=sysfs'
+    exit 1
+}
+echo "CANGYAO_VHOST_USER_RNG_VIRTIO=$(basename "$virtio_device")"
+[ "$name" = 'virtio_rng.0' ] || {
+    echo 'CANGYAO_VHOST_USER_RNG_FAILURE=driver'
+    exit 1
+}
+[ "$driver_name" = 'virtio_rng' ] || {
+    echo 'CANGYAO_VHOST_USER_RNG_FAILURE=driver'
+    exit 1
+}
+echo "CANGYAO_VHOST_USER_RNG_DRIVER=$driver_name"
+
+# Stop informational printk output before the marker burst.  On an SMP guest,
+# concurrent kernel console writes can otherwise split a marker across a serial
+# line even though the driver is already ready.
+echo 1 >/proc/sys/kernel/printk 2>/dev/null || true
+sleep 3
+rm -f /tmp/cangyao-rng
+dd if=/dev/hwrng of=/tmp/cangyao-rng bs=32 count=1 status=none
+bytes=$(wc -c </tmp/cangyao-rng)
+echo "CANGYAO_VHOST_USER_RNG_BYTES=$bytes"
+[ "$bytes" = 32 ] || {
+    echo 'CANGYAO_VHOST_USER_RNG_FAILURE=short-read'
+    exit 1
+}
+
+hex=$(od -An -tx1 /tmp/cangyao-rng | tr -d ' \n')
+case "$hex" in
+    *[1-9a-fA-F]*)
+        echo 'CANGYAO_VHOST_USER_RNG_NONZERO=1'
+        ;;
+    *)
+        echo 'CANGYAO_VHOST_USER_RNG_FAILURE=zero-data'
+        exit 1
+        ;;
+esac
+
+sleep 1
+printf '\nCANGYAO_VHOST_USER_RNG_CURRENT=%s\nCANGYAO_VHOST_USER_RNG_VIRTIO=%s\nCANGYAO_VHOST_USER_RNG_DRIVER=%s\nCANGYAO_VHOST_USER_RNG_BYTES=%s\nCANGYAO_VHOST_USER_RNG_NONZERO=1\nCANGYAO_VHOST_USER_RNG_READY=1\n' \
+    "$name" "$(basename "$virtio_device")" "$driver_name" "$bytes"
+exit 0

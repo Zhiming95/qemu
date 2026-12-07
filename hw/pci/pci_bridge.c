@@ -237,7 +237,9 @@ static void pci_bridge_region_cleanup(PCIBridge *br, PCIBridgeWindows *w)
 
 void pci_bridge_update_mappings(PCIBridge *br)
 {
+    PCIDevice *dev = PCI_DEVICE(br);
     PCIBridgeWindows *w = &br->windows;
+    bool contained;
 
     /* Make updates atomic to: handle the case of one VCPU updating the bridge
      * while another accesses an unaffected region. */
@@ -245,7 +247,24 @@ void pci_bridge_update_mappings(PCIBridge *br)
     pci_bridge_region_del(br, w);
     pci_bridge_region_cleanup(br, w);
     pci_bridge_region_init(br);
+    contained = dev->dpc_contained ||
+        (dev->exp.dpc_cap &&
+         (dev->exp.dpc_status & PCI_EXP_DPC_STATUS_TRIGGER));
+    pci_bridge_set_dpc_containment(br, contained);
     memory_region_transaction_commit();
+}
+
+void pci_bridge_set_dpc_containment(PCIBridge *br, bool contained)
+{
+    PCIBridgeWindows *w = &br->windows;
+    unsigned int i;
+
+    memory_region_set_enabled(&w->alias_pref_mem, !contained);
+    memory_region_set_enabled(&w->alias_mem, !contained);
+    memory_region_set_enabled(&w->alias_io, !contained);
+    for (i = 0; i < ARRAY_SIZE(w->alias_vga); i++) {
+        memory_region_set_enabled(&w->alias_vga[i], !contained);
+    }
 }
 
 /* default write_config function for PCI-to-PCI bridge */

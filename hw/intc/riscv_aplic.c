@@ -892,6 +892,40 @@ static const MemoryRegionOps riscv_aplic_ops = {
     }
 };
 
+static void riscv_aplic_reset(DeviceState *dev)
+{
+    RISCVAPLICState *aplic = RISCV_APLIC(dev);
+    uint32_t i;
+
+    if (!riscv_use_emulated_aplic(aplic->msimode)) {
+        return;
+    }
+
+    aplic->domaincfg = 0;
+    aplic->mmsicfgaddr = 0;
+    aplic->mmsicfgaddrH = 0;
+    aplic->smsicfgaddr = 0;
+    aplic->smsicfgaddrH = 0;
+    aplic->genmsi = 0;
+
+    memset(aplic->sourcecfg, 0, sizeof(*aplic->sourcecfg) * aplic->num_irqs);
+    for (i = 0; i < aplic->num_irqs; i++) {
+        aplic->state[i] &= APLIC_ISTATE_INPUT;
+        aplic->target[i] = aplic->msimode ? 0 : 1;
+    }
+    memset(aplic->idelivery, 0,
+           sizeof(*aplic->idelivery) * aplic->num_harts);
+    memset(aplic->iforce, 0, sizeof(*aplic->iforce) * aplic->num_harts);
+    memset(aplic->ithreshold, 0,
+           sizeof(*aplic->ithreshold) * aplic->num_harts);
+
+    if (!aplic->msimode) {
+        for (i = 0; i < aplic->num_harts; i++) {
+            qemu_irq_lower(aplic->external_irqs[i]);
+        }
+    }
+}
+
 static void riscv_aplic_realize(DeviceState *dev, Error **errp)
 {
     uint32_t i;
@@ -1015,6 +1049,7 @@ static void riscv_aplic_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
+    device_class_set_legacy_reset(dc, riscv_aplic_reset);
     device_class_set_props(dc, riscv_aplic_properties);
     dc->realize = riscv_aplic_realize;
     dc->vmsd = &vmstate_riscv_aplic;

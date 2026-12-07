@@ -1,0 +1,45 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+
+mount -t proc proc /proc 2>/dev/null || true
+mount -t sysfs sysfs /sys 2>/dev/null || true
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+
+echo 'CANGYAO_VHOST_USER_SCSI_LINUX=1'
+
+disk=''
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    for candidate in /sys/class/block/sd*; do
+        if [ -e "$candidate" ]; then
+            disk=$(basename "$candidate")
+            break
+        fi
+    done
+    [ -n "$disk" ] && break
+    sleep 1
+done
+[ -n "$disk" ] || {
+    echo 'CANGYAO_VHOST_USER_SCSI_FAILURE=no-disk'
+    exit 1
+}
+echo "CANGYAO_VHOST_USER_SCSI_DISK=$disk"
+
+rm -f /tmp/cangyao-scsi-read
+dd if="/dev/$disk" of=/tmp/cangyao-scsi-read bs=512 count=1 status=none
+bytes=$(wc -c </tmp/cangyao-scsi-read)
+echo "CANGYAO_VHOST_USER_SCSI_BYTES=$bytes"
+[ "$bytes" = 512 ] || {
+    echo 'CANGYAO_VHOST_USER_SCSI_FAILURE=short-read'
+    exit 1
+}
+
+hex=$(od -An -tx1 -N16 /tmp/cangyao-scsi-read | tr -d ' \n')
+echo "CANGYAO_VHOST_USER_SCSI_PAYLOAD=$hex"
+[ "$hex" = '43414e4759414f2d534353492d4f4b21' ] || {
+    echo 'CANGYAO_VHOST_USER_SCSI_FAILURE=payload'
+    exit 1
+}
+
+echo 'CANGYAO_VHOST_USER_SCSI_READY=1'
+exit 0

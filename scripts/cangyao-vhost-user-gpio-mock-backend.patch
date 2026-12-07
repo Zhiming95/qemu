@@ -1,0 +1,194 @@
+diff --git a/vhost-device-gpio/Cargo.toml b/vhost-device-gpio/Cargo.toml
+index e16ad13..03b76f5 100644
+--- a/vhost-device-gpio/Cargo.toml
++++ b/vhost-device-gpio/Cargo.toml
+@@ -12,8 +12,10 @@ edition = "2021"
+ # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+ 
+ [features]
++default = ["libgpiod"]
+ xen = ["vm-memory/xen", "vhost/xen", "vhost-user-backend/xen"]
+ mock_gpio = []
++libgpiod = ["dep:libgpiod"]
+ 
+ [dependencies]
+ clap = { version = "4.5",  features = ["derive"] }
+@@ -29,7 +31,7 @@ vm-memory = "0.16.1"
+ vmm-sys-util = "0.14"
+ 
+ [target.'cfg(target_env = "gnu")'.dependencies]
+-libgpiod = "0.2"
++libgpiod = { version = "0.2", optional = true }
+ 
+ [dev-dependencies]
+ assert_matches = "1.5"
+diff --git a/vhost-device-gpio/src/backend.rs b/vhost-device-gpio/src/backend.rs
+index 4a601bf..4f2252f 100644
+--- a/vhost-device-gpio/src/backend.rs
++++ b/vhost-device-gpio/src/backend.rs
+@@ -23,9 +23,11 @@ use vm_memory::{GuestMemoryAtomic, GuestMemoryMmap};
+ #[cfg(any(test, feature = "mock_gpio"))]
+ use crate::mock_gpio::MockGpioDevice;
+ use crate::{
+-    gpio::{GpioController, GpioDevice, PhysDevice},
++    gpio::{GpioController, GpioDevice},
+     vhu_gpio::VhostUserGpioBackend,
+ };
++#[cfg(not(feature = "mock_gpio"))]
++use crate::gpio::PhysDevice;
+ 
+ pub(crate) type Result<T> = std::result::Result<T, Error>;
+ 
+@@ -40,6 +42,9 @@ pub(crate) enum Error {
+     DeviceDuplicate(u32),
+     #[error("Failed while parsing to integer: {0:?}")]
+     ParseFailure(ParseIntError),
++    #[cfg(feature = "mock_gpio")]
++    #[error("physical GPIO devices are unavailable in mock_gpio builds")]
++    PhysicalDeviceUnavailable,
+     #[error("Could not open gpio device: {0}")]
+     CouldNotOpenDevice(crate::gpio::Error),
+     #[error("Could not create gpio controller: {0}")]
+@@ -76,6 +81,7 @@ struct GpioArgs {
+ 
+ #[derive(Debug, Clone, Copy, PartialEq)]
+ enum GpioDeviceType {
++    #[cfg(not(feature = "mock_gpio"))]
+     PhysicalDevice {
+         id: u32,
+     },
+@@ -93,10 +99,16 @@ impl GpioDeviceType {
+                 let num_gpios = num.parse::<u32>().map_err(Error::ParseFailure)?;
+                 Ok(GpioDeviceType::SimulatedDevice { num_gpios })
+             }
++            #[cfg(not(feature = "mock_gpio"))]
+             _ => {
+                 let id = cfg.parse::<u32>().map_err(Error::ParseFailure)?;
+                 Ok(GpioDeviceType::PhysicalDevice { id })
+             }
++            #[cfg(feature = "mock_gpio")]
++            _ => {
++                cfg.parse::<u32>().map_err(Error::ParseFailure)?;
++                Err(Error::PhysicalDeviceUnavailable)
++            }
+         }
+     }
+ }
+@@ -117,6 +129,7 @@ impl DeviceConfig {
+ 
+     fn push(&mut self, device: GpioDeviceType) -> Result<()> {
+         match device {
++            #[cfg(not(feature = "mock_gpio"))]
+             GpioDeviceType::PhysicalDevice { id } => {
+                 if self.contains_device(GpioDeviceType::PhysicalDevice { id }) {
+                     return Err(Error::DeviceDuplicate(id));
+@@ -215,6 +228,7 @@ fn start_backend(args: GpioArgs) -> Result<()> {
+             // other reason) we will bail out of the spawning and
+             // propagate the error back to gpio_init().
+             match cfg {
++                #[cfg(not(feature = "mock_gpio"))]
+                 GpioDeviceType::PhysicalDevice { id } => {
+                     let controller = PhysDevice::open(id).map_err(Error::CouldNotOpenDevice)?;
+                     start_device_backend(controller, socket.clone())?;
+@@ -254,6 +268,7 @@ mod tests {
+     use super::*;
+ 
+     impl DeviceConfig {
++        #[cfg(not(feature = "mock_gpio"))]
+         pub fn new_with(devices: Vec<u32>) -> Self {
+             DeviceConfig {
+                 inner: devices
+@@ -272,6 +287,7 @@ mod tests {
+         }
+     }
+ 
++    #[cfg(not(feature = "mock_gpio"))]
+     #[test]
+     fn test_gpio_device_config() {
+         let mut config = DeviceConfig::new();
+@@ -291,6 +307,7 @@ mod tests {
+         );
+     }
+ 
++    #[cfg(not(feature = "mock_gpio"))]
+     #[test]
+     fn test_gpio_parse_failure() {
+         let socket_name = PathBuf::from("vgpio.sock");
+@@ -328,6 +345,7 @@ mod tests {
+         assert_matches!(GpioConfiguration::try_from(cmd_args), Ok(_));
+     }
+ 
++    #[cfg(not(feature = "mock_gpio"))]
+     #[test]
+     fn test_gpio_parse_successful() {
+         let socket_name = PathBuf::from("vgpio.sock");
+diff --git a/vhost-device-gpio/src/gpio.rs b/vhost-device-gpio/src/gpio.rs
+index a729fce..6bca4a2 100644
+--- a/vhost-device-gpio/src/gpio.rs
++++ b/vhost-device-gpio/src/gpio.rs
+@@ -5,11 +5,14 @@
+ //
+ // SPDX-License-Identifier: Apache-2.0 or BSD-3-Clause
+ 
++use std::sync::RwLock;
++#[cfg(not(feature = "mock_gpio"))]
+ use std::{
+-    sync::{Arc, Mutex, RwLock},
++    sync::{Arc, Mutex},
+     time::Duration,
+ };
+ 
++#[cfg(not(feature = "mock_gpio"))]
+ use libgpiod::{chip, line, request, Error as LibGpiodError};
+ use log::error;
+ use thiserror::Error as ThisError;
+@@ -30,6 +33,7 @@ pub(crate) enum Error {
+     GpioValueInvalid(u32),
+     #[error("Invalid gpio message type: {0}")]
+     GpioMessageInvalid(u16),
++    #[cfg(not(feature = "mock_gpio"))]
+     #[error("Gpiod operation failed {0:?}")]
+     GpiodFailed(LibGpiodError),
+     #[error("Gpio irq type invalid {0}")]
+@@ -86,18 +90,21 @@ pub(crate) trait GpioDevice: Send + Sync + 'static {
+     fn wait_for_interrupt(&self, gpio: u16) -> Result<bool>;
+ }
+ 
++#[cfg(not(feature = "mock_gpio"))]
+ pub(crate) struct PhysLineState {
+     // See wait_for_interrupt() for explanation of Arc.
+     request: Option<Arc<Mutex<request::Request>>>,
+     buffer: Option<request::Buffer>,
+ }
+ 
++#[cfg(not(feature = "mock_gpio"))]
+ pub(crate) struct PhysDevice {
+     chip: Mutex<chip::Chip>,
+     ngpio: u16,
+     state: Vec<Mutex<PhysLineState>>,
+ }
+ 
++#[cfg(not(feature = "mock_gpio"))]
+ impl GpioDevice for PhysDevice {
+     fn open(device: u32) -> Result<Self>
+     where
+diff --git a/vhost-device-gpio/src/vhu_gpio.rs b/vhost-device-gpio/src/vhu_gpio.rs
+index 6b6df58..fc151f8 100644
+--- a/vhost-device-gpio/src/vhu_gpio.rs
++++ b/vhost-device-gpio/src/vhu_gpio.rs
+@@ -410,6 +410,7 @@ impl<D: 'static + GpioDevice + Sync + Send> VhostUserBackendMut for VhostUserGpi
+         VhostUserProtocolFeatures::MQ
+             | VhostUserProtocolFeatures::CONFIG
+             | VhostUserProtocolFeatures::REPLY_ACK
++            | VhostUserProtocolFeatures::CONFIGURE_MEM_SLOTS
+     }
+ 
+     fn get_config(&self, offset: u32, size: u32) -> Vec<u8> {
+@@ -1137,6 +1138,7 @@ mod tests {
+             VhostUserProtocolFeatures::MQ
+                 | VhostUserProtocolFeatures::CONFIG
+                 | VhostUserProtocolFeatures::REPLY_ACK
++                | VhostUserProtocolFeatures::CONFIGURE_MEM_SLOTS
+         );
+ 
+         assert_eq!(backend.queues_per_thread(), vec![0xffff_ffff]);

@@ -61,20 +61,34 @@
 #define get_bit(data, bitmask) \
     (!!((data) & (bitmask)))
 
+static bool dwc2_irq_level(DWC2State *s)
+{
+    return !!((s->gintsts & s->gintmsk) &&
+              (s->gahbcfg & GAHBCFG_GLBL_INTR_EN));
+}
+
 /* update irq line */
 static inline void dwc2_update_irq(DWC2State *s)
 {
-    static int oldlevel;
-    int level = 0;
+    bool level = dwc2_irq_level(s);
 
-    if ((s->gintsts & s->gintmsk) && (s->gahbcfg & GAHBCFG_GLBL_INTR_EN)) {
-        level = 1;
-    }
-    if (level != oldlevel) {
-        oldlevel = level;
+    if (s->irq_level != level) {
+        s->irq_level = level;
         trace_usb_dwc2_update_irq(level);
         qemu_set_irq(s->irq, level);
     }
+}
+
+static void dwc2_sync_irq(DWC2State *s)
+{
+    s->irq_level = dwc2_irq_level(s);
+    trace_usb_dwc2_update_irq(s->irq_level);
+    qemu_set_irq(s->irq, s->irq_level);
+}
+
+static void dwc2_rebuild_irq_state(DWC2State *s)
+{
+    s->irq_level = dwc2_irq_level(s);
 }
 
 /* flag interrupt condition */
@@ -96,16 +110,23 @@ static inline void dwc2_lower_global_irq(DWC2State *s, uint32_t intr)
     }
 }
 
+static void dwc2_update_host_irq(DWC2State *s)
+{
+    if (s->haint & s->haintmsk) {
+        dwc2_raise_global_irq(s, GINTSTS_HCHINT);
+    } else {
+        dwc2_lower_global_irq(s, GINTSTS_HCHINT);
+    }
+}
+
 static inline void dwc2_raise_host_irq(DWC2State *s, uint32_t host_intr)
 {
     if (!(s->haint & host_intr)) {
         s->haint |= host_intr;
         s->haint &= 0xffff;
         trace_usb_dwc2_raise_host_irq(host_intr);
-        if (s->haint & s->haintmsk) {
-            dwc2_raise_global_irq(s, GINTSTS_HCHINT);
-        }
     }
+    dwc2_update_host_irq(s);
 }
 
 static inline void dwc2_lower_host_irq(DWC2State *s, uint32_t host_intr)
@@ -113,10 +134,8 @@ static inline void dwc2_lower_host_irq(DWC2State *s, uint32_t host_intr)
     if (s->haint & host_intr) {
         s->haint &= ~host_intr;
         trace_usb_dwc2_lower_host_irq(host_intr);
-        if (!(s->haint & s->haintmsk)) {
-            dwc2_lower_global_irq(s, GINTSTS_HCHINT);
-        }
     }
+    dwc2_update_host_irq(s);
 }
 
 static inline void dwc2_update_hc_irq(DWC2State *s, int index)
@@ -727,7 +746,7 @@ static void dwc2_glbreg_write(void *ptr, hwaddr addr, int index, uint64_t val,
                       GOTGCTL_HSTNEGSCS | GOTGCTL_SESREQSCS);
         break;
     case GAHBCFG:
-        if ((val & GAHBCFG_GLBL_INTR_EN) && !(old & GAHBCFG_GLBL_INTR_EN)) {
+        if ((val ^ old) & GAHBCFG_GLBL_INTR_EN) {
             iflg = 1;
         }
         break;
@@ -782,7 +801,7 @@ static void dwc2_glbreg_write(void *ptr, hwaddr addr, int index, uint64_t val,
         iflg = 1;
         break;
     case GINTMSK:
-        iflg = 1;
+        iflg = val != old;
         break;
     default:
         break;
@@ -950,6 +969,10 @@ static void dwc2_hreg0_write(void *ptr, hwaddr addr, int index, uint64_t val,
     }
 
     *mmio = val;
+
+    if (addr == HAINTMSK) {
+        dwc2_update_host_irq(s);
+    }
 
     if (iflg > 0) {
         trace_usb_dwc2_hreg0_action("enable PRTINT");
@@ -1255,6 +1278,7 @@ static void dwc2_reset_enter(Object *obj, ResetType type)
     s->gintsts = GINTSTS_CONIDSTSCHNG | GINTSTS_PTXFEMP | GINTSTS_NPTXFEMP |
                  GINTSTS_CURMODE_HOST;
     s->gintmsk = 0;
+    s->irq_level = false;
     s->grxstsr = 0;
     s->grxstsp = 0;
     s->grxfsiz = 1024;
@@ -1321,7 +1345,7 @@ static void dwc2_reset_hold(Object *obj, ResetType type)
         c->parent_phases.hold(obj, type);
     }
 
-    dwc2_update_irq(s);
+    dwc2_sync_irq(s);
 }
 
 static void dwc2_reset_exit(Object *obj, ResetType type)
@@ -1340,6 +1364,14 @@ static void dwc2_reset_exit(Object *obj, ResetType type)
         usb_attach(&s->uport);
         usb_device_reset(s->uport.dev);
     }
+}
+
+static int dwc2_post_load(void *opaque, int version_id)
+{
+    DWC2State *s = opaque;
+
+    dwc2_rebuild_irq_state(s);
+    return 0;
 }
 
 static void dwc2_realize(DeviceState *dev, Error **errp)
@@ -1416,6 +1448,7 @@ const VMStateDescription vmstate_dwc2_state = {
     .name = "dwc2",
     .version_id = 1,
     .minimum_version_id = 1,
+    .post_load = dwc2_post_load,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT32_ARRAY(glbreg, DWC2State,
                              DWC2_GLBREG_SIZE / sizeof(uint32_t)),

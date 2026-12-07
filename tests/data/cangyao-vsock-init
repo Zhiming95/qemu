@@ -1,0 +1,23 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+
+echo 'CANGYAO_VSOCK_LINUX=1'
+payload=${CANGYAO_VSOCK_PAYLOAD:-cangyao-vsock-payload}
+if /bin/cangyao-vsock-probe "$payload"; then
+    status=0
+    echo 'CANGYAO_VSOCK_PROBE=pass'
+    echo "CANGYAO_VSOCK_PAYLOAD_BYTES=${#payload}"
+else
+    status=$?
+    echo 'CANGYAO_VSOCK_PROBE=fail'
+fi
+echo "CANGYAO_VSOCK_PROBE_STATUS=$status"
+echo 'CANGYAO_VSOCK_READY=1'
+while :; do
+    sleep 1
+done

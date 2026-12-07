@@ -1,0 +1,78 @@
+# cangyao-guest-datapath-matrix-v1
+#
+# Models whose guest driver actually moved data or raised interrupts inside a
+# booted Linux, as proven by a token emitted by a real P4 run.
+#
+# A row here is a claim that MUST be redeemable: check-cangyao-verification-matrix.sh
+# refuses to promote a model to guest_driver_datapath unless evidence_token,
+# name and value, appears literally in the supplied run log.  Wording cannot
+# promote a model.
+#
+# Every evidence_token declares its FULL name=value.  An empty value is
+# rejected: "CANGYAO_...=" describes no fact, so it must not redeem one.  The
+# values below are the ones a genuine run emits (guest image and topology are
+# fixed, so they are stable); if a new run changes one, the matrix must be
+# updated deliberately -- which is exactly what the gate is for.
+#
+# proof_kind:
+#   payload_checksum  guest read back a host-written image; sha256 agreed
+#   payload_bytes     guest moved a non-zero, counted number of bytes
+#   irq_delta         the model's own IRQ counter increased during that transfer
+#   register_payload  guest driver read a model-specific value over its own bus
+#
+# harness: which gate produces the token (p4 = baseline boot, p4-io = CANGYAO_P4_EXTENDED_IO=1)
+#
+model	harness	proof_kind	evidence_token
+at24c-eeprom	p4	payload_bytes	CANGYAO_GUEST_IO_EEPROM_BYTES=15
+ctucan_pci	p4	payload_bytes	CANGYAO_GUEST_IO_CTUCAN_RX_BYTES=12
+e1000e	p4-io	payload_bytes	CANGYAO_GUEST_IO_E1000E_BYTES_DELTA=positive
+emmc	emmc-linux	payload_checksum	CANGYAO_EMMC_GUESTWRITE_SHA=647c998acfc15658fa9fba954c7aef2e22fb8f2aad3c21c213c162e541bc7624
+i2c-ddc	p4	register_payload	CANGYAO_GUEST_IO_I2C3_EDID_HEADER=0x000xff0xff0xff0xff0xff0xff0x00
+ide-hd	p4-io	payload_checksum	CANGYAO_GUEST_IO_AHCI_SHA256=afda5663c724c7180cb5b527300b4c33924720c41a4cbf6993aeb4078118a043
+nec-usb-xhci	p4-io	irq_delta	CANGYAO_GUEST_IO_XHCI2_IRQ_DELTA=positive
+nvme	p4	payload_checksum	CANGYAO_GUEST_IO_NVME_SHA256=5fe2da05580506bcea03c62f81743c1a43849b589275694402199142b7582954
+nvme-ns	p4	register_payload	CANGYAO_GUEST_IO_NVME_SIZE=16777216
+pca9552	p4	register_payload	CANGYAO_GUEST_IO_LED_ON=1
+usb-storage	p4	payload_checksum	CANGYAO_GUEST_IO_DWC2_SHA256=080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e
+virtio-blk-pci	p4-io	payload_checksum	CANGYAO_GUEST_IO_VBLK_SHA256=4ec5847e9563cfb85ce05bdbd17f2ff50f7ea3ebc9511b63e5f16f032741cf35
+virtio-net-pci	p4-io	payload_bytes	CANGYAO_GUEST_IO_VNET_BYTES_DELTA=positive
+virtio-rng-pci	p4-io	register_payload	CANGYAO_GUEST_IO_VRNG_NONZERO=1
+virtio-rng-device	p4	payload_bytes	CANGYAO_GUEST_IO_VRNG_BYTES=32
+virtio-tablet-device	p4-io	payload_bytes	CANGYAO_GUEST_IO_TABLET_EVENT_COUNT=3
+virtio-tablet-pci	p4-io	register_payload	CANGYAO_GUEST_IO_TABLET_ABS_X=20000
+tmp105	p4	register_payload	CANGYAO_GUEST_IO_PVT_COUNT=6
+ufs	p4	payload_checksum	CANGYAO_GUEST_IO_UFS_SHA256=4f0cac7c8a0be3dfcc6f141509f290078d6b9cf6845cf63ba066e7054d2fdcfa
+ufs-lu	p4	register_payload	CANGYAO_GUEST_IO_UFS_SIZE=16777216
+virtio-gpu-pci	p4	register_payload	CANGYAO_GUEST_IO_GPU_OUTPUT_COUNT=7
+virtio-serial-device	p4	payload_bytes	CANGYAO_GUEST_IO_VSERIAL_TX_BYTES=21
+virtio-serial-pci	p4	payload_bytes	CANGYAO_GUEST_IO_VSERIAL_RX_BYTES=21
+virtio-sound-device	p4	payload_bytes	CANGYAO_GUEST_IO_VSND_PCM_BYTES=192000
+virtio-sound-pci	p4	irq_delta	CANGYAO_GUEST_IO_VSND_IRQ_DELTA=positive
+virtserialport	p4	payload_bytes	CANGYAO_GUEST_IO_VSERIAL_TOTAL_BYTES=42
+w25q64	p4	payload_checksum	CANGYAO_GUEST_IO_SPINOR_SHA256=a358abca4d1e4f76a13eaf287f026bb20a7282ca410ff18b51760b17e85b21d0
+virtio-scsi-pci	p4-profile:storage-scsi-pci-normal	irq_delta	CANGYAO_P4_MODEL_VIRTIO_SCSI_PCI=1
+virtio-scsi-device	p4-profile:storage-scsi-device-normal	payload_bytes	CANGYAO_P4_MODEL_VIRTIO_SCSI_DEVICE=1
+scsi-hd	p4-profile:storage-scsi-device-normal	payload_checksum	CANGYAO_P4_MODEL_SCSI_HD=1
+usb-uas	p4-profile:storage-uas-normal	payload_checksum	CANGYAO_P4_MODEL_USB_UAS=1
+e1000	p4-profile:network-e1000-normal	payload_bytes	CANGYAO_P4_MODEL_E1000=1
+igb	p4-profile:network-igb-normal	payload_bytes	CANGYAO_P4_MODEL_IGB=1
+vmxnet3	p4-profile:network-vmxnet3-normal	payload_bytes	CANGYAO_P4_MODEL_VMXNET3=1
+virtio-keyboard-pci	p4-profile:input-virtio-keyboard	irq_delta	CANGYAO_P4_MODEL_VIRTIO_KEYBOARD_PCI=1
+virtio-keyboard-device	p4-profile:input-virtio-keyboard	register_payload	CANGYAO_P4_MODEL_VIRTIO_KEYBOARD_DEVICE=1
+virtio-mouse-pci	p4-profile:input-virtio-mouse	irq_delta	CANGYAO_P4_MODEL_VIRTIO_MOUSE_PCI=1
+virtio-mouse-device	p4-profile:input-virtio-mouse	register_payload	CANGYAO_P4_MODEL_VIRTIO_MOUSE_DEVICE=1
+usb-kbd	p4-profile:input-usb-keyboard	register_payload	CANGYAO_P4_MODEL_USB_KBD=1
+usb-mouse	p4-profile:input-usb-mouse	register_payload	CANGYAO_P4_MODEL_USB_MOUSE=1
+vhost-user-blk-pci	p4-profile:external-vhost-user-blk	irq_delta	CANGYAO_P4_MODEL_VHOST_USER_BLK_PCI=1
+vhost-user-blk	p4-profile:external-vhost-user-blk	payload_checksum	CANGYAO_P4_MODEL_VHOST_USER_BLK=1
+virtio-9p-pci	p4-profile:external-9p	irq_delta	CANGYAO_P4_MODEL_VIRTIO_9P_PCI=1
+virtio-9p-device	p4-profile:external-9p	payload_bytes	CANGYAO_P4_MODEL_VIRTIO_9P_DEVICE=1
+vhost-user-fs-pci	vhost-user-fs-linux	payload_checksum	CANGYAO_VHOST_USER_FS_HOST_SHA256=c657f6cfc22c69eb576067d800fe14fd847b66aed9a3f02c54565c2b619a822f
+vhost-user-fs-device	vhost-user-fs-linux	payload_checksum	CANGYAO_VHOST_USER_FS_GUEST_SHA256=320b3c338e3addaf4222b8b03631e8f0aef5391795e2349fb3daafa975599ce0
+vhost-user-vsock-pci	vhost-user-vsock-linux	payload_bytes	CANGYAO_VSOCK_PAYLOAD_BYTES=21
+vhost-user-rng-pci	vhost-user-rng-linux	payload_bytes	CANGYAO_VHOST_USER_RNG_BYTES=32
+vhost-user-scsi-pci	vhost-user-scsi-linux	payload_checksum	CANGYAO_VHOST_USER_SCSI_PAYLOAD=43414e4759414f2d534353492d4f4b21
+vhost-user-snd-pci	vhost-user-snd-linux	payload_bytes	CANGYAO_VHOST_USER_SND_BACKEND_BYTES=positive
+vhost-user-gpio-pci	vhost-user-gpio-linux	register_payload	CANGYAO_VHOST_USER_GPIO_GET=1
+vhost-user-i2c-pci	vhost-user-i2c-linux	payload_bytes	CANGYAO_VHOST_USER_I2C_READ=01020304
+vhost-user-spi-pci	vhost-user-spi-linux	payload_bytes	CANGYAO_VHOST_USER_SPI_READ=0102

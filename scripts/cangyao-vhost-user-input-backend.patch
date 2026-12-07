@@ -1,0 +1,52 @@
+diff --git a/vhost-device-input/src/main.rs b/vhost-device-input/src/main.rs
+index 72ad150..d673f61 100644
+--- a/vhost-device-input/src/main.rs
++++ b/vhost-device-input/src/main.rs
+@@ -183,11 +183,21 @@ mod tests {
+ 
+     use super::*;
+ 
+-    struct MockDevice;
++    struct MockDevice {
++        fd: RawFd,
++    }
+ 
+     impl InputDevice for MockDevice {
+         fn open(_path: PathBuf) -> io::Result<MockDevice> {
+-            Ok(MockDevice {})
++            // A regular stdin fd is not guaranteed to be epoll-able in the
++            // test runner.  Use an eventfd so this test reaches the intended
++            // invalid-socket failure instead of failing while registering the
++            // input listener.
++            let fd = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
++            if fd < 0 {
++                return Err(io::Error::last_os_error());
++            }
++            Ok(MockDevice { fd })
+         }
+ 
+         fn fetch_events(&mut self) -> io::Result<FetchEventsSynced<'_>> {
+@@ -195,7 +205,7 @@ mod tests {
+         }
+ 
+         fn get_raw_fd(&self) -> RawFd {
+-            0 as RawFd
++            self.fd
+         }
+ 
+         fn input_id(&self) -> InputId {
+@@ -203,6 +213,14 @@ mod tests {
+         }
+     }
+ 
++    impl Drop for MockDevice {
++        fn drop(&mut self) {
++            unsafe {
++                libc::close(self.fd);
++            }
++        }
++    }
++
+     #[test]
+     fn verify_cmd_line_arguments() {
+         // All parameters have default values, except for the socket path.  White spaces

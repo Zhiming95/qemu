@@ -1,0 +1,42 @@
+# cangyao-qtest-assertion-v1
+# Assertion strength of the registered qtest fixture backing each machine_wired
+# model.  This is a TIERING input for generate-cangyao-verification-matrix.sh,
+# orthogonal to the construction/identity registry in cangyao-qtest-evidence.tsv
+# (which check-cangyao-qtest-evidence.sh validates against the live binary).
+#
+# assertion_bearing:
+#   yes = the fixture asserts a value/IRQ readback (genuine qemu_transport)
+#   no  = the fixture only reads MMIO and discards it via (void)val, so it
+#         proves wiring but no behaviour -> demote to qemu_admission.
+device_name	assertion_bearing
+at24c-eeprom	no
+ctucan_pci	yes
+machine-internal:aclint-mtimer	yes
+machine-internal:aclint-swi	yes
+machine-internal:aplic	no
+machine-internal:dwc2-hosts	yes
+machine-internal:imsic	no
+machine-internal:mgmt-mailbox	yes
+machine-internal:mgmt-rv32-cluster	yes
+machine-internal:mgmt-shared-sram	yes
+nvme	yes
+qemu-xhci	yes
+pcie-root-port	yes
+pca9552	no
+riscv-iommu-pci	yes
+sd-card	yes
+virtio-crypto-device	yes
+virtio-crypto-pci	yes
+virtio-gpu-device	yes
+virtio-gpu-pci	yes
+virtio-rng-device	yes
+virtio-rng-pci	yes
+virtio-sound-device	yes
+virtio-sound-pci	yes
+virtio-serial-device	yes
+virtio-serial-pci	yes
+virtio-tablet-device	yes
+virtio-tablet-pci	yes
+tmp105	no
+ufs	yes
+w25q64	no

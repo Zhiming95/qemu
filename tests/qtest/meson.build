@@ -16,6 +16,7 @@ slow_qtests = {
   'prom-env-test': 360,
   'boot-serial-test': 360,
   'qos-test': 120,
+  'cangyao-rv64-test': 360,
   'vmgenid-test': 610,
 }
 
@@ -285,7 +286,7 @@ qtests_s390x = \
 qtests_riscv32 = \
   (config_all_devices.has_key('CONFIG_SIFIVE_E_AON') ? ['sifive-e-aon-watchdog-test'] : [])
 
-qtests_riscv64 = ['riscv-csr-test'] + \
+qtests_riscv64 = ['riscv-csr-test', 'cangyao-rv64-test'] + \
   (unpack_edk2_blobs ? ['bios-tables-test'] : []) + \
   (config_all_devices.has_key('CONFIG_IOMMU_TESTDEV') and
    config_all_devices.has_key('CONFIG_RISCV_IOMMU') ?
@@ -438,6 +439,12 @@ foreach dir : target_dirs
   endif
   qtest_env.set('G_TEST_DBUS_DAEMON', meson.project_source_root() / 'tests/dbus-vmstate-daemon.sh')
   qtest_env.set('QTEST_QEMU_BINARY', './qemu-system-' + target_base)
+  qtest_env.set('CANGYAO_RUNTIME_ADMISSION_MATRIX',
+                meson.project_source_root() / 'scripts/cangyao-runtime-admission.tsv')
+  qtest_env.set('CANGYAO_SPI_NOR_JEDEC_MATRIX',
+                meson.project_source_root() / 'scripts/cangyao-spi-nor-jedec.tsv')
+  qtest_env.set('CANGYAO_IVSHMEM_SERVER',
+                meson.project_build_root() / 'contrib/ivshmem-server/ivshmem-server')
   if have_tools and have_vhost_user_blk_server
     qtest_env.set('QTEST_QEMU_STORAGE_DAEMON_BINARY', './storage-daemon/qemu-storage-daemon')
     test_deps += [qsd]
@@ -446,11 +453,19 @@ foreach dir : target_dirs
   qtest_env.set('PYTHON', python.full_path())
 
   foreach test : target_qtests
+    test_runtime_deps = test_deps
+    if test == 'cangyao-rv64-test' and have_tools and have_ivshmem
+      test_runtime_deps += [ivshmem_server]
+    endif
+
     # Executables are shared across targets, declare them only the first time we
     # encounter them
     if not qtest_executables.has_key(test)
       src = [test + '.c']
       deps = [qemuutil, qos]
+      if test == 'cangyao-rv64-test'
+        deps += [fdt]
+      endif
       if test in qtests
         # use a sourceset to quickly separate sources and deps
         test_ss = ss.source_set()
@@ -471,7 +486,7 @@ foreach dir : target_dirs
 
     test('qtest-@0@/@1@'.format(target_base, test),
          qtest_executables[test],
-         depends: [test_deps, qtest_emulator, emulator_modules],
+         depends: [test_runtime_deps, qtest_emulator, emulator_modules],
          env: qtest_env,
          args: test_args,
          protocol: 'tap',

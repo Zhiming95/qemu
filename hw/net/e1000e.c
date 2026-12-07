@@ -479,6 +479,7 @@ static void e1000e_pci_realize(PCIDevice *pci_dev, Error **errp)
                       PCI_ERR_SIZEOF, NULL) < 0) {
         hw_error("Failed to initialize AER capability");
     }
+    pcie_cap_deverr_init(pci_dev);
 
     pcie_dev_ser_num_init(pci_dev, e1000e_dsn_offset,
                           e1000e_gen_dsn(macaddr));
@@ -518,6 +519,7 @@ static void e1000e_qdev_reset_hold(Object *obj, ResetType type)
     trace_e1000e_cb_qdev_reset_hold();
 
     e1000e_core_reset(&s->core);
+    pcie_cap_deverr_reset(PCI_DEVICE(s));
 
     if (s->init_vet) {
         s->core.mac[VET] = ETH_P_VLAN;

@@ -1,0 +1,39 @@
+# cangyao-p4-profile-matrix-v2
+# run_id	profile	variant	target_models	claim_owner	interrupt_mode	evidence_kind	object_graph
+baseline-normal	baseline	normal	-	baseline/normal	normal	baseline_claims	-
+baseline-nomsi	baseline	nomsi	-	baseline/nomsi	nomsi	diagnostic_only	-
+storage-scsi-pci-normal	storage	scsi-pci	virtio-scsi-pci	storage/scsi-pci	normal	guest_block_payload_irq	virtio-scsi-pci:cli,virtio-scsi-device:embedded,scsi-hd:child
+storage-scsi-pci-nomsi	storage	scsi-pci	-	storage/scsi-pci	nomsi	diagnostic_only	virtio-scsi-pci:cli,virtio-scsi-device:embedded,scsi-hd:child
+storage-scsi-device-normal	storage	core	virtio-scsi-device,scsi-hd	storage/scsi-device	normal	guest_core_child_payload_irq	virtio-scsi-pci:cli,virtio-scsi-device:embedded,scsi-hd:child
+storage-uas-normal	storage	uas	usb-uas	storage/uas	normal	guest_usb_media_irq	nec-usb-xhci:cli,usb-uas:child,scsi-hd:child
+network-e1000-normal	network	e1000	e1000	network/e1000	normal	guest_net_packets_irq	e1000:cli
+network-e1000-nomsi	network	e1000	-	network/e1000	nomsi	diagnostic_only	e1000:cli
+network-igb-normal	network	igb	igb	network/igb	normal	guest_net_packets_irq	igb:cli
+network-igb-nomsi	network	igb	-	network/igb	nomsi	diagnostic_only	igb:cli
+network-vmxnet3-normal	network	vmxnet3	vmxnet3	network/vmxnet3	normal	guest_net_packets_irq	vmxnet3:cli
+network-vmxnet3-nomsi	network	vmxnet3	-	network/vmxnet3	nomsi	diagnostic_only	vmxnet3:cli
+input-virtio-keyboard	input	pci-keyboard	virtio-keyboard-pci,virtio-keyboard-device	input/virtio-keyboard	normal	guest_wrapper_core_input_irq	virtio-keyboard-pci:cli,virtio-keyboard-device:embedded
+input-virtio-mouse	input	pci-mouse	virtio-mouse-pci,virtio-mouse-device	input/virtio-mouse	normal	guest_wrapper_core_input_irq	virtio-mouse-pci:cli,virtio-mouse-device:embedded
+input-usb-keyboard	input	usb-keyboard	usb-kbd	input/usb-keyboard	normal	guest_usb_input_irq	nec-usb-xhci:cli,usb-kbd:child
+input-usb-mouse	input	usb-mouse	usb-mouse	input/usb-mouse	normal	guest_usb_input_irq	nec-usb-xhci:cli,usb-mouse:child
+external-vhost-user-blk	external	vhost-user-blk	vhost-user-blk-pci,vhost-user-blk	external/vhost-user-blk	normal	guest_private_block_irq	vhost-user-blk-pci:cli,vhost-user-blk:embedded
+external-9p	external	9p	virtio-9p-pci,virtio-9p-device	external/9p	normal	guest_private_9p_irq	virtio-9p-pci:cli,virtio-9p-device:embedded
+
+# evidence_token	model	run_id	claim_owner	proof_kind
+CANGYAO_P4_MODEL_VIRTIO_SCSI_PCI=1	virtio-scsi-pci	storage-scsi-pci-normal	storage/scsi-pci	irq_delta
+CANGYAO_P4_MODEL_VIRTIO_SCSI_DEVICE=1	virtio-scsi-device	storage-scsi-device-normal	storage/scsi-device	payload_bytes
+CANGYAO_P4_MODEL_SCSI_HD=1	scsi-hd	storage-scsi-device-normal	storage/scsi-device	payload_checksum
+CANGYAO_P4_MODEL_USB_UAS=1	usb-uas	storage-uas-normal	storage/uas	payload_checksum
+CANGYAO_P4_MODEL_E1000=1	e1000	network-e1000-normal	network/e1000	payload_bytes
+CANGYAO_P4_MODEL_IGB=1	igb	network-igb-normal	network/igb	payload_bytes
+CANGYAO_P4_MODEL_VMXNET3=1	vmxnet3	network-vmxnet3-normal	network/vmxnet3	payload_bytes
+CANGYAO_P4_MODEL_VIRTIO_KEYBOARD_PCI=1	virtio-keyboard-pci	input-virtio-keyboard	input/virtio-keyboard	irq_delta
+CANGYAO_P4_MODEL_VIRTIO_KEYBOARD_DEVICE=1	virtio-keyboard-device	input-virtio-keyboard	input/virtio-keyboard	register_payload
+CANGYAO_P4_MODEL_VIRTIO_MOUSE_PCI=1	virtio-mouse-pci	input-virtio-mouse	input/virtio-mouse	irq_delta
+CANGYAO_P4_MODEL_VIRTIO_MOUSE_DEVICE=1	virtio-mouse-device	input-virtio-mouse	input/virtio-mouse	register_payload
+CANGYAO_P4_MODEL_USB_KBD=1	usb-kbd	input-usb-keyboard	input/usb-keyboard	register_payload
+CANGYAO_P4_MODEL_USB_MOUSE=1	usb-mouse	input-usb-mouse	input/usb-mouse	register_payload
+CANGYAO_P4_MODEL_VHOST_USER_BLK_PCI=1	vhost-user-blk-pci	external-vhost-user-blk	external/vhost-user-blk	irq_delta
+CANGYAO_P4_MODEL_VHOST_USER_BLK=1	vhost-user-blk	external-vhost-user-blk	external/vhost-user-blk	payload_checksum
+CANGYAO_P4_MODEL_VIRTIO_9P_PCI=1	virtio-9p-pci	external-9p	external/9p	irq_delta
+CANGYAO_P4_MODEL_VIRTIO_9P_DEVICE=1	virtio-9p-device	external-9p	external/9p	payload_bytes

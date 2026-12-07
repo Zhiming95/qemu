@@ -1,0 +1,43 @@
+# cangyao-rk3588-count-parity-v1
+# Count parity is claimed only where QEMU has a mature model with a compatible
+# transport role.  Generic virtio GPU/audio are one subsystem each and are not
+# counted as RK3588 register-compatible IP blocks.
+# Reference source: RK3588 Brief Datasheet, page 2 block diagram.
+# https://www.rock-chips.com/uploads/pdf/2022.8.26/192/RK3588%20Brief%20Datasheet.pdf
+# A dash means that the brief does not publish an instance count; no parity
+# claim is made for that row.
+module	reference_count	cangyao_count	qemu_model	status	linux_evidence
+cpu_harts	8	8	RISC-V hart arrays	count_matched	8 online CPUs
+timer	30	30	cmsdk-apb-timer	count_matched	clocksource and MMIO behavior
+pwm	16	16	sifive-pwm	count_matched	16 pwmchip devices
+watchdog	5	5	cmsdk-apb-watchdog	count_matched	five platform nodes; watchdog behavior
+crypto	2	2	virtio-crypto-pci	count_matched	two PCI functions
+sar_adc	1	1	stm32f2xx-adc	count_matched	Linux guest conversion probe
+dma	3	3	pl330	count_matched	three dma-pl330 bindings and dmatest
+uart	10	10	serial-mm	count_matched	ten ns16550a nodes
+spi	6	6	pl022	count_matched	six ssp-pl022 bindings
+i2c	9	9	imx.i2c	count_matched	nine imx-i2c bindings
+sd_sdio_emmc	-	3	sysbus-sdhci	generic_topology_substitute	three Cangyao sdhci-arasan bindings; Brief Datasheet does not publish a controller-instance count
+ethernet	2	2	cadence_gem	count_matched	two MACB interfaces
+usb_otg	2	2	dwc2-usb	count_matched	two DWC2 platform devices
+usb_host	2	2	qemu-xhci	count_matched	two PCI XHCI functions
+sata	3	3	sysbus-ahci	count_matched	three AHCI platform bindings
+pcie_root_ports	-	5	pcie-root-port	generic_topology_substitute	one GPEX host bridge with five Linux downstream PCI bridges
+nvme	-	1	nvme+nvme-ns	generic_topology_substitute	default PCIe NVMe controller and one fixture-provided namespace; Linux write/read and host checksum agreement; Brief Datasheet does not publish an NVMe controller count
+gpu_subsystem	1	1	virtio-gpu-pci	generic_substitute	seven virtio scanouts exposed as seven Linux DRM virtual connectors; no Mali/VOP/display-interface ABI
+audio_subsystem	1	1	virtio-sound-pci	generic_substitute	virtio sound PCI/ALSA binding
+ts_adc	1	1	stm32f2xx-adc	generic_substitute	Linux guest MMIO conversion probe; not RK3588 register-compatible
+pvt_monitor	6	6	tmp105	generic_substitute	six Linux hwmon bindings with distinct model-provided temperatures; not RK3588 register-compatible
+rtc	-	1	pl031	generic_substitute	Linux rtc-pl031 binding and advancing epoch; Cangyao-native MMIO/IRQ ABI
+i2c_eeprom	-	1	at24c-eeprom	generic_substitute	AT24C on I2C6 with Linux nvmem write/read round-trip
+spi_nor	-	1	w25q64	generic_substitute	default W25Q64 on SPI0 with Linux MTD write/read round-trip; Brief Datasheet does not publish an SPI-NOR instance count
+mailbox	3	0	-	no_mature_qemu_model	-
+management_mcu	3	0	-	no_mature_qemu_model	-
+pdm	1	0	-	no_mature_qemu_model	-
+i2s_pcm_tdm	4	0	-	no_register_compatible_qemu_model	-
+spdif	2	0	-	no_register_compatible_qemu_model	-
+video_codec	2	0	-	no_mature_qemu_model	-
+isp	2	0	-	no_mature_qemu_model	-
+npu	1	0	-	no_mature_qemu_model	-
+camera_csi	6	0	-	no_mature_qemu_model	-
+display_interfaces	7	0	-	no_register_compatible_qemu_model	-

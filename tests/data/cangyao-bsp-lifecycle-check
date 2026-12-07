@@ -1,0 +1,81 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+
+fail()
+{
+    printf 'CANGYAO_LIFECYCLE_FAIL=%s\n' "$1"
+    exit 1
+}
+
+phase=${1:-}
+awk '$2 == "/" && $3 == "ext4" { found = 1 } END { exit !found }' /proc/mounts ||
+    fail root-not-ext4
+root_device=$(awk '$2 == "/" { print $1 }' /proc/mounts)
+printf 'CANGYAO_LIFECYCLE_ROOT=%s\n' "$root_device"
+readlink /proc/1/exe | grep -q '/busybox$' || fail pid1-not-busybox
+grep -q 'root=PARTUUID=cab00001-02' /proc/cmdline || fail root-argument
+root_dev=$(awk '$5 == "/" { print $3 }' /proc/self/mountinfo)
+root_path=$(readlink -f "/sys/dev/block/$root_dev")
+case "$root_path" in
+    */fe2b0000.mmc/*/mmcblk*p2) ;;
+    *) fail root-not-native-emmc-partition ;;
+esac
+printf 'CANGYAO_LIFECYCLE_ROOT_PATH=%s\n' "$root_path"
+boot_id=$(cat /proc/sys/kernel/random/boot_id)
+case "$phase" in
+first)
+    [ ! -e /root/cangyao-lifecycle-data ] || fail stale-payload
+    printf '%s\n' 'Cangyao ext4 root persistence through guest reboot.' > /root/cangyao-lifecycle-data
+    printf '%s\n' "$boot_id" > /root/cangyao-lifecycle-boot-id
+    sync
+    printf 'CANGYAO_LIFECYCLE_FIRST_BOOT_ID=%s\n' "$boot_id"
+    printf 'CANGYAO_LIFECYCLE_WRITE_SHA=%s\n' "$(sha256sum /root/cangyao-lifecycle-data | cut -d ' ' -f 1)"
+    echo CANGYAO_LIFECYCLE_WRITE=1
+    ;;
+second)
+    previous_boot_id=$(cat /root/cangyao-lifecycle-boot-id) || fail boot-id-read
+    [ -n "$previous_boot_id" ] || fail boot-id-empty
+    [ "$boot_id" != "$previous_boot_id" ] || fail boot-id-unchanged
+    [ "$(cat /root/cangyao-lifecycle-data)" = 'Cangyao ext4 root persistence through guest reboot.' ] || fail payload-mismatch
+    printf 'CANGYAO_LIFECYCLE_SECOND_BOOT_ID=%s\n' "$boot_id"
+    printf 'CANGYAO_LIFECYCLE_READ_SHA=%s\n' "$(sha256sum /root/cangyao-lifecycle-data | cut -d ' ' -f 1)"
+    echo CANGYAO_LIFECYCLE_PERSIST=1
+    ;;
+negative)
+    saved_id=/root/cangyao-lifecycle-boot-id
+    original_boot_id=$(cat "$saved_id") || fail boot-id-backup-read
+    [ -n "$original_boot_id" ] || fail boot-id-backup-empty
+    negative_log=$(mktemp /tmp/cangyao-boot-id.XXXXXX)
+    restore_boot_id()
+    {
+        if [ -d "$saved_id" ]; then rmdir "$saved_id"; fi
+        printf '%s\n' "$original_boot_id" > "$saved_id"
+        rm -f "$negative_log"
+    }
+    trap restore_boot_id EXIT
+    trap 'exit 1' HUP INT TERM
+    expect_boot_id_failure()
+    {
+        if sh "$0" second > "$negative_log" 2>&1; then
+            sed 's/^/CANGYAO_LIFECYCLE_NEGATIVE_OUTPUT: /' "$negative_log"
+            fail "boot-id-$1-accepted"
+        fi
+        sed 's/^/CANGYAO_LIFECYCLE_NEGATIVE_OUTPUT: /' "$negative_log"
+        grep -Fqx "CANGYAO_LIFECYCLE_FAIL=$2" "$negative_log" ||
+            fail "boot-id-$1-wrong-failure"
+        printf 'CANGYAO_LIFECYCLE_BOOT_ID_CASE=%s:PASS\n' "$1"
+    }
+    rm "$saved_id"
+    expect_boot_id_failure missing boot-id-read
+    mkdir "$saved_id"
+    expect_boot_id_failure read-error boot-id-read
+    rmdir "$saved_id"
+    : > "$saved_id"
+    expect_boot_id_failure empty boot-id-empty
+    printf '%s\n' "$boot_id" > "$saved_id"
+    expect_boot_id_failure unchanged boot-id-unchanged
+    echo CANGYAO_LIFECYCLE_BOOT_ID_NEGATIVE=4/4
+    ;;
+*) fail phase ;;
+esac

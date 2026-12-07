@@ -95,6 +95,7 @@ struct PCIDevice {
     PCIIORegion io_regions[PCI_NUM_REGIONS];
     AddressSpace bus_master_as;
     bool is_master;
+    bool dpc_contained;
     MemoryRegion bus_master_container_region;
     MemoryRegion bus_master_enable_region;
 

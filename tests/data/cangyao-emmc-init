@@ -1,0 +1,345 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+fail_fixture()
+{
+	echo "CANGYAO_EMMC_FAIL=$1"
+	while :; do sleep 1; done
+}
+
+mount -t devtmpfs devtmpfs /dev || fail_fixture devtmpfs
+mount -t proc proc /proc || fail_fixture proc
+mount -t sysfs sysfs /sys || fail_fixture sysfs
+
+cmdline=$(cat /proc/cmdline)
+mode=
+transport=pci
+hostseed_sha=
+guestwrite_sha=
+boot0_sha=
+boot1_sha=
+boot0_len=
+boot1_len=
+boot0_unlocked_sha=
+boot0_unlocked_len=
+for argument in $cmdline; do
+	case $argument in
+		cangyao_emmc_mode=*) mode=${argument#*=} ;;
+		cangyao_emmc_transport=*) transport=${argument#*=} ;;
+		cangyao_emmc_hostseed_sha=*) hostseed_sha=${argument#*=} ;;
+		cangyao_emmc_guestwrite_sha=*) guestwrite_sha=${argument#*=} ;;
+		cangyao_emmc_boot0_sha=*) boot0_sha=${argument#*=} ;;
+		cangyao_emmc_boot1_sha=*) boot1_sha=${argument#*=} ;;
+		cangyao_emmc_boot0_len=*) boot0_len=${argument#*=} ;;
+		cangyao_emmc_boot1_len=*) boot1_len=${argument#*=} ;;
+		cangyao_emmc_boot0_unlocked_sha=*) boot0_unlocked_sha=${argument#*=} ;;
+		cangyao_emmc_boot0_unlocked_len=*) boot0_unlocked_len=${argument#*=} ;;
+	esac
+done
+echo 'CANGYAO_EMMC_LINUX=1'
+
+find_card()
+{
+	wanted_type=$1
+	card_path=
+	card_type=
+	card_block=
+	card_device=
+	card_driver=
+	matches=0
+	for candidate in /sys/class/mmc_host/mmc*/*; do
+		[ -d "$candidate" ] || continue
+		[ -f "$candidate/type" ] || continue
+		candidate_type=$(cat "$candidate/type")
+		[ "$candidate_type" = "$wanted_type" ] || continue
+		host_path=$(dirname "$candidate")
+		device_path=$(readlink -f "$host_path/device" 2>/dev/null || true)
+		driver_path=$(readlink -f "$device_path/driver" 2>/dev/null || true)
+		candidate_driver=$(basename "$driver_path")
+		case $candidate_driver in
+			sdhci-pci) case $device_path in */pci*/*) ;; *) continue ;; esac ;;
+			sdhci-arasan) case $device_path in */platform/*) ;; *) continue ;; esac ;;
+			*) continue ;;
+		esac
+		for block_path in "$candidate"/block/mmcblk*; do
+			[ -d "$block_path" ] || continue
+			candidate_block=$(basename "$block_path")
+			[ -b "/dev/$candidate_block" ] || continue
+				card_path=$candidate
+				card_type=$candidate_type
+				card_block=$candidate_block
+				card_device=$device_path
+				card_host_path=$host_path
+				card_driver=$candidate_driver
+			matches=$((matches + 1))
+			break
+		done
+	done
+	[ "$matches" -eq 1 ]
+}
+
+wait_for_card()
+{
+	wanted_type=$1
+	for _ in $(seq 1 100); do
+		if find_card "$wanted_type"; then return 0; fi
+		[ "$matches" -le 1 ] || fail_fixture multiple-cards
+		sleep 0.1
+	done
+	return 1
+}
+
+if [ "$mode" = absent ]; then
+	if wait_for_card MMC; then
+		echo "CANGYAO_EMMC_FAIL=unexpected-mmc:$card_path"
+	else
+		echo 'CANGYAO_EMMC_REJECTED=absent'
+	fi
+	echo 'CANGYAO_EMMC_READY=1'
+	while :; do sleep 1; done
+fi
+
+if [ "$mode" = wrong-type ]; then
+	if wait_for_card SD; then
+		echo 'CANGYAO_EMMC_REJECTED=wrong-type'
+		echo "CANGYAO_EMMC_WRONG_TYPE=$card_type"
+		echo "CANGYAO_EMMC_PARENT=$card_device"
+		echo "CANGYAO_EMMC_DRIVER=$card_driver"
+	else
+		echo 'CANGYAO_EMMC_FAIL=wrong-type-card-not-found'
+	fi
+	echo 'CANGYAO_EMMC_READY=1'
+	while :; do sleep 1; done
+fi
+
+[ "$mode" = write ] || [ "$mode" = remount ] || [ "$mode" = bootwp ] ||
+	[ "$mode" = bootwp-remount ] || fail_fixture "bad-mode:$mode"
+[ -n "$hostseed_sha" ] || fail_fixture missing-hostseed-sha
+[ -n "$guestwrite_sha" ] || fail_fixture missing-guestwrite-sha
+if [ "$mode" = bootwp ] || [ "$mode" = bootwp-remount ]; then
+	[ "$transport" = native ] || fail_fixture bootwp-requires-native
+	[ -n "$boot0_unlocked_sha" ] || fail_fixture missing-boot0-unlocked-sha
+	[ -n "$boot0_unlocked_len" ] || fail_fixture missing-boot0-unlocked-length
+fi
+wait_for_card MMC || fail_fixture mmc-not-found
+echo "CANGYAO_EMMC_TYPE=$card_type"
+echo "CANGYAO_EMMC_PARENT=$card_device"
+echo "CANGYAO_EMMC_DRIVER=$card_driver"
+if [ "$transport" = native ]; then
+	case $card_driver in sdhci-arasan) ;; *) fail_fixture "unexpected-native-driver:$card_driver" ;; esac
+	case $card_device in */platform/*) ;; *) fail_fixture "unexpected-native-parent:$card_device" ;; esac
+else
+	case $card_driver in sdhci-pci) ;; *) fail_fixture "unexpected-driver:$card_driver" ;; esac
+	case $card_device in */pci*/*) ;; *) fail_fixture "unexpected-parent:$card_device" ;; esac
+fi
+echo "CANGYAO_EMMC_BLOCK=/dev/$card_block"
+
+if [ "$transport" = native ]; then
+	boot0_block=${card_block}boot0
+	boot1_block=${card_block}boot1
+	[ -b "/dev/$boot0_block" ] || fail_fixture boot0-not-exposed
+	[ -b "/dev/$boot1_block" ] || fail_fixture boot1-not-exposed
+	[ -n "$boot0_sha" ] || fail_fixture missing-boot0-sha
+	[ -n "$boot1_sha" ] || fail_fixture missing-boot1-sha
+	[ -n "$boot0_len" ] || fail_fixture missing-boot0-length
+	[ -n "$boot1_len" ] || fail_fixture missing-boot1-length
+	actual_boot0=$(dd if="/dev/$boot0_block" bs=512 count=1 status=none 2>/dev/null | head -c "$boot0_len" | sha256sum | cut -d ' ' -f 1)
+	actual_boot1=$(dd if="/dev/$boot1_block" bs=512 count=1 status=none 2>/dev/null | head -c "$boot1_len" | sha256sum | cut -d ' ' -f 1)
+	if [ "$mode" != bootwp-remount ]; then
+		[ "$actual_boot0" = "$boot0_sha" ] || fail_fixture "boot0-sha:$actual_boot0"
+	fi
+	[ "$actual_boot1" = "$boot1_sha" ] || fail_fixture "boot1-sha:$actual_boot1"
+	echo "CANGYAO_EMMC_BOOT0=/dev/$boot0_block"
+	echo "CANGYAO_EMMC_BOOT1=/dev/$boot1_block"
+	echo 'CANGYAO_EMMC_BOOT_PARTITIONS=1'
+	echo 'CANGYAO_EMMC_NATIVE_DISCOVERY=1'
+	echo "CANGYAO_EMMC_BOOT0_SHA=$actual_boot0"
+	echo "CANGYAO_EMMC_BOOT1_SHA=$actual_boot1"
+fi
+
+if [ "$mode" = bootwp ]; then
+	mkdir -p /tmp || fail_fixture bootwp-tmp
+	force_ro0=/sys/block/${boot0_block}/force_ro
+	force_ro1=/sys/block/${boot1_block}/force_ro
+	[ -f "$force_ro0" ] || fail_fixture boot0-force-ro-missing
+	[ -f "$force_ro1" ] || fail_fixture boot1-force-ro-missing
+	[ "$(cat "$force_ro0")" = 1 ] || fail_fixture boot0-not-default-ro
+	[ "$(cat "$force_ro1")" = 1 ] || fail_fixture boot1-not-default-ro
+	echo 'CANGYAO_EMMC_BOOT0_DEFAULT_RO=1'
+	echo 'CANGYAO_EMMC_BOOT1_DEFAULT_RO=1'
+	if dd if=/dev/zero of="/dev/$boot0_block" bs=512 count=1 status=none 2>/dev/null; then
+		fail_fixture boot0-ro-write-accepted
+	fi
+	echo 'CANGYAO_EMMC_BOOT0_RO_REJECT=1'
+	if dd if=/dev/zero of="/dev/$boot1_block" bs=512 count=1 status=none 2>/dev/null; then
+		fail_fixture boot1-ro-write-accepted
+	fi
+	echo 'CANGYAO_EMMC_BOOT1_RO_REJECT=1'
+	printf '%s\n' 'CANGYAO eMMC boot0 unlocked v1.' > /tmp/boot0.unlocked
+	unlocked_len=$(wc -c < /tmp/boot0.unlocked)
+	echo 0 > "$force_ro0" || fail_fixture boot0-unlock
+	[ "$(cat "$force_ro0")" = 0 ] || fail_fixture boot0-unlock-verify
+	echo 'CANGYAO_EMMC_BOOT0_UNLOCKED=1'
+	dd if=/tmp/boot0.unlocked of="/dev/$boot0_block" bs=512 count=1 conv=notrunc status=none 2>/dev/null ||
+		fail_fixture boot0-unlocked-write
+	sync
+	actual_boot0=$(dd if="/dev/$boot0_block" bs=512 count=1 status=none | head -c "$unlocked_len" | sha256sum | cut -d ' ' -f 1)
+	[ "$actual_boot0" = "$boot0_unlocked_sha" ] || fail_fixture "boot0-unlocked-sha:$actual_boot0"
+	echo 'CANGYAO_EMMC_BOOT0_UNLOCK_WRITE=1'
+	echo "CANGYAO_EMMC_BOOT0_UNLOCKED_SHA=$actual_boot0"
+	if dd if=/dev/zero of="/dev/$boot0_block" bs=512 seek=2048 count=1 status=none 2>/dev/null; then
+		fail_fixture boot0-oob-write-accepted
+	fi
+	echo 'CANGYAO_EMMC_BOOT0_OOB_REJECT=1'
+	actual_boot1=$(dd if="/dev/$boot1_block" bs=512 count=1 status=none | head -c "$boot1_len" | sha256sum | cut -d ' ' -f 1)
+	[ "$actual_boot1" = "$boot1_sha" ] || fail_fixture "boot1-contaminated:$actual_boot1"
+	echo 'CANGYAO_EMMC_BOOT1_ISOLATED=1'
+	if dd if=/dev/zero of="/dev/$boot1_block" bs=512 count=1 status=none 2>/dev/null; then
+		fail_fixture boot1-unlocked-without-store
+	fi
+	echo 1 > "$force_ro0" || fail_fixture boot0-relock
+	[ "$(cat "$force_ro0")" = 1 ] || fail_fixture boot0-relock-verify
+	if dd if=/dev/zero of="/dev/$boot0_block" bs=512 count=1 status=none 2>/dev/null; then
+		fail_fixture boot0-relock-write-accepted
+	fi
+	echo 'CANGYAO_EMMC_BOOT0_RELOCK=1'
+	mkdir -p /mnt/cangyao-emmc || fail_fixture bootwp-mkdir
+	mount -t ext4 "/dev/$card_block" /mnt/cangyao-emmc || fail_fixture bootwp-mount
+	actual_hostseed=$(sha256sum /mnt/cangyao-emmc/hostseed 2>/dev/null | cut -d ' ' -f 1)
+	[ "$actual_hostseed" = "$hostseed_sha" ] || fail_fixture "bootwp-hostseed:$actual_hostseed"
+	umount /mnt/cangyao-emmc || fail_fixture bootwp-umount
+	echo 'CANGYAO_EMMC_USER_ISOLATED=1'
+	echo 'CANGYAO_EMMC_BOOTWP=1'
+	echo 'CANGYAO_EMMC_READY=1'
+	while :; do sleep 1; done
+fi
+
+if [ "$mode" = bootwp-remount ]; then
+	mkdir -p /tmp || fail_fixture bootwp-remount-tmp
+	actual_boot0=$(dd if="/dev/$boot0_block" bs=512 count=1 status=none | head -c "$boot0_unlocked_len" | sha256sum | cut -d ' ' -f 1)
+	[ "$actual_boot0" = "$boot0_unlocked_sha" ] || fail_fixture "boot0-persist:$actual_boot0"
+	echo 'CANGYAO_EMMC_BOOT0_PERSIST=1'
+	actual_boot1=$(dd if="/dev/$boot1_block" bs=512 count=1 status=none | head -c "$boot1_len" | sha256sum | cut -d ' ' -f 1)
+	[ "$actual_boot1" = "$boot1_sha" ] || fail_fixture "boot1-remount:$actual_boot1"
+	echo 'CANGYAO_EMMC_BOOT1_PERSIST=1'
+	force_ro0=/sys/block/${boot0_block}/force_ro
+	[ "$(cat "$force_ro0")" = 1 ] || fail_fixture boot0-remount-not-default-ro
+	echo 'CANGYAO_EMMC_BOOT0_REMOUNT_DEFAULT_RO=1'
+	if dd if=/dev/zero of="/dev/$boot0_block" bs=512 count=1 status=none 2>/dev/null; then
+		fail_fixture boot0-remount-ro-write-accepted
+	fi
+	echo 'CANGYAO_EMMC_BOOT0_REMOUNT_RO_REJECT=1'
+	echo 0 > "$force_ro0" || fail_fixture boot0-remount-unlock
+	printf '%s\n' 'CANGYAO eMMC boot0 unlocked v1.' > /tmp/boot0.unlocked
+	dd if=/tmp/boot0.unlocked of="/dev/$boot0_block" bs=512 count=1 conv=notrunc status=none 2>/dev/null ||
+		fail_fixture boot0-remount-unlocked-write
+	echo 'CANGYAO_EMMC_BOOTWP_REMOUNT=1'
+	echo 'CANGYAO_EMMC_READY=1'
+	while :; do sleep 1; done
+fi
+
+native_irq_count()
+{
+	# The platform controller has no PCI irq attribute.  Match the action
+	# registered by the discovered platform device and sum only CPU columns.
+	native_irq_data=$(awk -v action="$(basename "$card_device")" \
+		-v host="$(basename "$card_host_path")" '
+		NR == 1 {
+			cpu_cols = 0
+			for (i = 1; i <= NF; i++) {
+				if ($i ~ /^CPU[0-9]+$/) cpu_cols++
+				else if (cpu_cols) break
+			}
+			next
+		}
+		$1 ~ /^[0-9]+:$/ {
+			matched = 0
+			for (i = cpu_cols + 2; i <= NF; i++) {
+				token = $i
+				sub(/[,:]$/, "", token)
+				if (token == action || token == host) matched = 1
+			}
+			if (matched) {
+				irq = $1
+				sub(/:$/, "", irq)
+				count = 0
+				for (i = 2; i <= cpu_cols + 1; i++) count += $i
+				print irq, count
+				exit
+			}
+		}' /proc/interrupts)
+	[ -n "$native_irq_data" ] || return 1
+	native_irq=$(echo "$native_irq_data" | cut -d ' ' -f 1)
+	native_irq_count_value=$(echo "$native_irq_data" | cut -d ' ' -f 2)
+	case $native_irq in ''|*[!0-9]*) return 1 ;; esac
+	case $native_irq_count_value in ''|*[!0-9]*) return 1 ;; esac
+	printf '%s %s\n' "$native_irq" "$native_irq_count_value"
+}
+
+if [ "$transport" = native ]; then
+	host_path=$card_host_path
+	native_irq_action=$(basename "$card_device")
+	native_irq_before_data=$(native_irq_count) || fail_fixture missing-native-irq
+	native_irq=${native_irq_before_data%% *}
+	native_irq_before=${native_irq_before_data#* }
+	[ -n "$native_irq_action" ] || fail_fixture missing-native-irq-action
+fi
+
+if [ "$transport" = pci ]; then
+	irq=$(cat "$card_device/irq") || fail_fixture missing-irq
+	case $irq in ''|*[!0-9]*|0) fail_fixture "invalid-irq:$irq" ;; esac
+	irq_count()
+	{
+		awk -v irq="$irq:" 'NR == 1 {cpus=NF} $1 == irq {sum=0; for (i=2; i<=cpus+1; i++) sum+=$i; print sum; exit}' /proc/interrupts
+	}
+	irq_before=$(irq_count)
+	[ -n "$irq_before" ] || fail_fixture missing-irq-counter
+fi
+mkdir -p /mnt/cangyao-emmc || fail_fixture mkdir
+mount -t ext4 "/dev/$card_block" /mnt/cangyao-emmc || fail_fixture mount
+actual_hostseed=$(sha256sum /mnt/cangyao-emmc/hostseed 2>/dev/null | cut -d ' ' -f 1)
+[ "$actual_hostseed" = "$hostseed_sha" ] || fail_fixture "hostseed-sha:$actual_hostseed"
+
+if [ "$mode" = write ]; then
+	if [ "$transport" = native ]; then
+		printf '%s\n' 'CANGYAO eMMC guest write payload v1: native SDHCI persistence.' > /mnt/cangyao-emmc/guestwrite || fail_fixture guestwrite
+	else
+		printf '%s\n' 'CANGYAO eMMC guest write payload v1: PCI SDHCI persistence.' > /mnt/cangyao-emmc/guestwrite || fail_fixture guestwrite
+	fi
+	sync || fail_fixture sync
+	actual_guestwrite=$(sha256sum /mnt/cangyao-emmc/guestwrite 2>/dev/null | cut -d ' ' -f 1)
+	[ "$actual_guestwrite" = "$guestwrite_sha" ] || fail_fixture "guestwrite-sha:$actual_guestwrite"
+	echo 'CANGYAO_EMMC_WRITE=1'
+	echo "CANGYAO_EMMC_HOSTSEED_SHA=$actual_hostseed"
+	echo "CANGYAO_EMMC_GUESTWRITE_SHA=$actual_guestwrite"
+else
+	actual_guestwrite=$(sha256sum /mnt/cangyao-emmc/guestwrite 2>/dev/null | cut -d ' ' -f 1)
+	[ "$actual_guestwrite" = "$guestwrite_sha" ] || fail_fixture "remount-guestwrite-sha:$actual_guestwrite"
+	echo 'CANGYAO_EMMC_REMOUNT=1'
+	echo "CANGYAO_EMMC_HOSTSEED_SHA=$actual_hostseed"
+	echo "CANGYAO_EMMC_GUESTWRITE_SHA=$actual_guestwrite"
+fi
+sync || fail_fixture final-sync
+umount /mnt/cangyao-emmc || fail_fixture umount
+if [ "$transport" = pci ]; then
+	irq_after=$(irq_count)
+	[ -n "$irq_after" ] || fail_fixture missing-final-irq-counter
+	[ "$irq_after" -gt "$irq_before" ] || fail_fixture irq-not-increased
+	echo "CANGYAO_EMMC_IRQ=$irq"
+	echo "CANGYAO_EMMC_IRQ_BEFORE=$irq_before"
+	echo "CANGYAO_EMMC_IRQ_AFTER=$irq_after"
+	echo "CANGYAO_EMMC_IRQ_DELTA=$((irq_after - irq_before))"
+else
+	native_irq_after_data=$(native_irq_count) || fail_fixture missing-final-native-irq
+	native_irq_after_id=${native_irq_after_data%% *}
+	native_irq_after=${native_irq_after_data#* }
+	[ "$native_irq_after_id" = "$native_irq" ] || fail_fixture native-irq-changed
+	[ "$native_irq_after" -gt "$native_irq_before" ] || fail_fixture native-irq-not-increased
+	echo "CANGYAO_EMMC_IRQ=$native_irq"
+	echo "CANGYAO_EMMC_IRQ_HOST=$(basename "$card_host_path")"
+	echo "CANGYAO_EMMC_IRQ_ACTION=$native_irq_action"
+	echo "CANGYAO_EMMC_IRQ_BEFORE=$native_irq_before"
+	echo "CANGYAO_EMMC_IRQ_AFTER=$native_irq_after"
+	echo "CANGYAO_EMMC_IRQ_DELTA=$((native_irq_after - native_irq_before))"
+fi
+echo 'CANGYAO_EMMC_READY=1'
+while :; do sleep 1; done

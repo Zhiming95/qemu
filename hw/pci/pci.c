@@ -30,6 +30,7 @@
 #include "hw/pci/pci_bridge.h"
 #include "hw/pci/pci_bus.h"
 #include "hw/pci/pci_host.h"
+#include "hw/pci/pcie.h"
 #include "hw/core/qdev-properties.h"
 #include "hw/core/qdev-properties-system.h"
 #include "migration/cpr.h"
@@ -130,7 +131,9 @@ static GSequence *pci_acpi_index_list(void)
 
 static void pci_set_master(PCIDevice *d, bool enable)
 {
-    memory_region_set_enabled(&d->bus_master_enable_region, enable);
+    d->dpc_contained = pcie_dpc_is_contained(d);
+    memory_region_set_enabled(&d->bus_master_enable_region,
+                              enable && !d->dpc_contained);
     d->is_master = enable; /* cache the status */
 }
 
@@ -427,6 +430,53 @@ void pci_device_deassert_intx(PCIDevice *dev)
     int i;
     for (i = 0; i < PCI_NUM_PINS; ++i) {
         pci_irq_handler(dev, i, 0);
+    }
+}
+
+static void pci_device_set_dpc_containment(PCIDevice *dev, bool contained)
+{
+    int i;
+
+    if (dev->dpc_contained == contained) {
+        return;
+    }
+
+    if (!pci_irq_disabled(dev)) {
+        for (i = 0; i < PCI_NUM_PINS; i++) {
+            int state = pci_irq_state(dev, i);
+
+            if (state) {
+                pci_change_irq_level(dev, i, contained ? -state : state);
+            }
+        }
+    }
+    dev->dpc_contained = contained;
+    memory_region_set_enabled(&dev->bus_master_enable_region,
+                              dev->is_master && !contained);
+}
+
+void pci_bus_set_dpc_containment(PCIBus *bus, bool contained)
+{
+    int devfn;
+
+    for (devfn = 0; devfn < ARRAY_SIZE(bus->devices); devfn++) {
+        PCIDevice *dev = bus->devices[devfn];
+        bool downstream_contained;
+
+        if (!dev) {
+            continue;
+        }
+        pci_device_set_dpc_containment(dev, contained);
+        if (!IS_PCI_BRIDGE(dev)) {
+            continue;
+        }
+        downstream_contained = contained ||
+            (dev->exp.dpc_cap &&
+             (dev->exp.dpc_status & PCI_EXP_DPC_STATUS_TRIGGER));
+        pci_bridge_set_dpc_containment(PCI_BRIDGE(dev),
+                                       downstream_contained);
+        pci_bus_set_dpc_containment(pci_bridge_get_sec_bus(PCI_BRIDGE(dev)),
+                                    downstream_contained);
     }
 }
 
@@ -1852,8 +1902,9 @@ static void pci_irq_handler(void *opaque, int irq_num, int level)
 
     pci_set_irq_state(pci_dev, irq_num, level);
     pci_update_irq_status(pci_dev);
-    if (pci_irq_disabled(pci_dev))
+    if (pci_irq_disabled(pci_dev) || pcie_dpc_is_contained(pci_dev)) {
         return;
+    }
     pci_change_irq_level(pci_dev, irq_num, change);
 }
 

@@ -1,0 +1,38 @@
+# cangyao-canonical-peripherals-v1
+# One representative mature QEMU model per peripheral category.  This table is
+# the SoC completion denominator; model variants in cangyao-model-catalog.tsv are
+# compatibility inventory only.
+category	qemu_model	instance	fdt_compatible	linux_binding	proof
+interrupt-timer	aclint	aclint0	riscv,aclint-mtimer	CONFIG_RISCV_SBI	guest timer/clocksource
+interrupt-controller	aplic+imsic	aplic0+imsic0	riscv,aplic	CONFIG_RISCV_APLIC	guest AIA interrupt delivery
+serial	serial16550	uart0	ns16550a	CONFIG_SERIAL_8250	console login
+i2c	imx.i2c	i2c0	fsl,imx27-i2c	CONFIG_I2C_IMX	guest I2C probe
+spi	pl022	spi0	arm,pl022	CONFIG_SPI_PL022	guest SPI probe
+gpio	sifive_soc.gpio	gpio0	sifive,gpio0	CONFIG_GPIO_SIFIVE	gpiochip enumeration
+pwm	sifive-pwm	pwm0	sifive,pwm0	CONFIG_PWM_SIFIVE	PWM chip enumeration
+timer	cmsdk-apb-timer	timer0	arm,cmsdk-apb-timer	CONFIG_CLKSRC_MMIO	MMIO timer behavior
+watchdog	cmsdk-apb-watchdog	wdt0	arm,cmsdk-apb-watchdog	CONFIG_ARM_SP805_WATCHDOG	watchdog probe
+dma	pl330	dma0	arm,pl330	CONFIG_DMA_PL330	dmatest result
+adc	stm32f2xx-adc	adc0	st,stm32f2xx-adc	Linux guest MMIO probe	ADC conversion delta
+ts-adc	stm32f2xx-adc	tsadc0	st,stm32f2xx-adc	Linux guest MMIO probe	independent TS ADC conversion delta
+pvt-monitor	tmp105	pvt0-5	ti,tmp105	CONFIG_SENSORS_LM75	six distinct Linux hwmon temperature reads
+rtc	pl031	rtc0	arm,pl031	CONFIG_RTC_DRV_PL031	Linux RTC driver bind and advancing epoch
+i2c-eeprom	at24c-eeprom	eeprom0	atmel,24c02	CONFIG_EEPROM_AT24	Linux nvmem write/read round-trip
+otp	riscv.sifive.u.otp	otp0	sifive,u74-otp	Linux guest MMIO probe	OTP readback
+sd	sysbus-sdhci	sdhci0	arasan,sdhci-8.9a	CONFIG_MMC_SDHCI	SD card block probe
+sata	sysbus-ahci	ahci0-2	generic-ahci	CONFIG_SATA_AHCI_PLATFORM	three AHCI bindings; AHCI0 block probe
+ethernet	cadence_gem	gem0	cdns,gem	CONFIG_MACB	GEM packet delta
+usb2	dwc2	usb0	snps,dwc2	CONFIG_USB_DWC2	USB storage probe
+usb3	qemu-xhci	xhci0	pci-class-0x0c0330	CONFIG_USB_XHCI_HCD	MSI-X IRQ/data path
+pcie	gpex+pcie-root-port	pcie0+root-port0-4	pci-host-ecam-generic	CONFIG_PCIEAER	one GPEX host bridge with five generic downstream root ports; PCIe enumeration/MSI
+nvme	nvme+nvme-ns	nvme0	pci-class-0x010802	CONFIG_BLK_DEV_NVME	default controller at 00:0d.0; 16 MiB namespace Linux write/read and host checksum agreement
+spi-nor	w25q64	flash0	jedec,spi-nor	CONFIG_MTD_SPI_NOR	default SPI0 flash; Linux MTD write/read round-trip
+virtio-block	virtio-blk-pci	vblk0	virtio,pci	CONFIG_VIRTIO_BLK	block checksum/probe
+virtio-net	virtio-net-pci	vnet0	virtio,pci	CONFIG_VIRTIO_NET	network probe
+virtio-rng	virtio-rng-pci	vrng0	virtio,pci	CONFIG_HW_RANDOM_VIRTIO	randomness probe
+virtio-crypto	virtio-crypto-pci	vcrypto0	virtio,pci	CONFIG_CRYPTO_DEV_VIRTIO	QTest AES-CBC payload/error recovery; Linux AF_ALG virtio_crypto_aes_cbc known ciphertext and 16-byte decrypt roundtrip with IRQ progress in normal/nomsi
+virtio-gpu	virtio-gpu-pci	vgpu0	virtio,pci	CONFIG_DRM_VIRTIO_GPU	Linux DRM binding with seven virtual connectors/scanouts
+virtio-sound	virtio-sound-pci	vsnd0	virtio,pci	CONFIG_SND_VIRTIO	Linux ALSA 192000-byte PCM playback + PCI IRQ + host WAV
+management-cpu	cangyao-mgmt+rv32i-riscv-cpu	pmu+ddr+npu	-	not exposed to Linux	QTest raw RV32 firmware boot, reset, fault, and recovery
+management-sram	cangyao-mgmt	mgmt-sram	-	not exposed to Linux	QTest distinct firmware slots and shared-data readback
+management-mailbox	cangyao-mgmt	mgmt-mailbox	-	not exposed to Linux	QTest RV32 request consumption, response, ACK, and APLIC delivery

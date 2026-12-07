@@ -384,6 +384,7 @@ void pci_qdev_property_add_specifics(DeviceClass *dc);
 void pci_bus_get_w64_range(PCIBus *bus, Range *range);
 
 void pci_device_deassert_intx(PCIDevice *dev);
+void pci_bus_set_dpc_containment(PCIBus *bus, bool contained);
 
 /* Page Request Interface */
 typedef enum {

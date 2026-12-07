@@ -46,7 +46,6 @@ typedef enum {
                                         /* presence detect changed */
     PCI_EXP_HP_EV_CCI           = PCI_EXP_SLTCTL_CCIE,
                                         /* command completed */
-
     PCI_EXP_HP_EV_SUPPORTED     = PCI_EXP_HP_EV_ABP |
                                   PCI_EXP_HP_EV_PDC |
                                   PCI_EXP_HP_EV_CCI,
@@ -77,6 +76,11 @@ struct PCIExpressDevice {
 
     /* ACS */
     uint16_t acs_cap;
+
+    /* DPC */
+    uint16_t dpc_cap;
+    uint16_t dpc_status;
+    uint16_t dpc_source_id;
 
     /* SR/IOV */
     uint16_t sriov_cap;
@@ -136,9 +140,17 @@ void pcie_add_capability(PCIDevice *dev,
 bool pcie_insert_capability(PCIDevice *dev, uint16_t cap_id, uint8_t cap_ver,
                             uint16_t offset, uint16_t size);
 void pcie_sync_bridge_lnk(PCIDevice *dev);
+void pcie_root_port_update_intx(PCIDevice *dev);
 
 void pcie_acs_init(PCIDevice *dev, uint16_t offset);
 void pcie_acs_reset(PCIDevice *dev);
+
+void pcie_dpc_init(PCIDevice *dev, uint16_t offset);
+void pcie_dpc_reset(PCIDevice *dev);
+void pcie_dpc_write_config(PCIDevice *dev, uint16_t old_status);
+bool pcie_dpc_trigger(PCIDevice *dev, const PCIEAERMsg *msg);
+bool pcie_dpc_is_contained(PCIDevice *dev);
+void pcie_dpc_post_load(PCIDevice *dev);
 
 void pcie_ari_init(PCIDevice *dev, uint16_t offset);
 void pcie_dev_ser_num_init(PCIDevice *dev, uint16_t offset, uint64_t ser_num);

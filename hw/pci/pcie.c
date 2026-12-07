@@ -407,6 +407,44 @@ static void hotplug_event_update_event_status(PCIDevice *dev)
         (sltsta & sltctl & PCI_EXP_HP_EV_SUPPORTED);
 }
 
+void pcie_root_port_update_intx(PCIDevice *dev)
+{
+    bool level = dev->exp.hpev_notified;
+
+    if (msix_enabled(dev) || msi_enabled(dev) || pci_intx(dev) == -1) {
+        return;
+    }
+
+    if (dev->exp.aer_cap) {
+        uint8_t *aer_cap = dev->config + dev->exp.aer_cap;
+        uint32_t root_status = pci_get_long(aer_cap + PCI_ERR_ROOT_STATUS);
+        uint32_t root_command = pci_get_long(aer_cap + PCI_ERR_ROOT_COMMAND);
+        uint32_t enabled_status = 0;
+
+        if (root_command & PCI_ERR_ROOT_CMD_COR_EN) {
+            enabled_status |= PCI_ERR_ROOT_COR_RCV;
+        }
+        if (root_command & PCI_ERR_ROOT_CMD_NONFATAL_EN) {
+            enabled_status |= PCI_ERR_ROOT_NONFATAL_RCV;
+        }
+        if (root_command & PCI_ERR_ROOT_CMD_FATAL_EN) {
+            enabled_status |= PCI_ERR_ROOT_FATAL_RCV;
+        }
+        level |= root_status & enabled_status;
+    }
+
+    if (dev->exp.dpc_cap) {
+        uint8_t *dpc_cap = dev->config + dev->exp.dpc_cap;
+        uint16_t control = pci_get_word(dpc_cap + PCI_EXP_DPC_CTL);
+        uint16_t status = pci_get_word(dpc_cap + PCI_EXP_DPC_STATUS);
+
+        level |= (control & PCI_EXP_DPC_CTL_INT_EN) &&
+                 (status & PCI_EXP_DPC_STATUS_INTERRUPT);
+    }
+
+    pci_set_irq(dev, level);
+}
+
 static void hotplug_event_notify(PCIDevice *dev)
 {
     bool prev = dev->exp.hpev_notified;
@@ -428,16 +466,15 @@ static void hotplug_event_notify(PCIDevice *dev)
     } else if (msi_enabled(dev)) {
         msi_notify(dev, pcie_cap_flags_get_vector(dev));
     } else if (pci_intx(dev) != -1) {
-        pci_set_irq(dev, dev->exp.hpev_notified);
+        pcie_root_port_update_intx(dev);
     }
 }
 
 static void hotplug_event_clear(PCIDevice *dev)
 {
     hotplug_event_update_event_status(dev);
-    if (!msix_enabled(dev) && !msi_enabled(dev) && pci_intx(dev) != -1 &&
-        !dev->exp.hpev_notified) {
-        pci_irq_deassert(dev);
+    if (!msix_enabled(dev) && !msi_enabled(dev) && pci_intx(dev) != -1) {
+        pcie_root_port_update_intx(dev);
     }
 }
 
@@ -1295,6 +1332,188 @@ void pcie_acs_reset(PCIDevice *dev)
     if (dev->exp.acs_cap) {
         pci_set_word(dev->config + dev->exp.acs_cap + PCI_ACS_CTRL, 0);
     }
+}
+
+void pcie_dpc_init(PCIDevice *dev, uint16_t offset)
+{
+    pcie_add_capability(dev, PCI_EXT_CAP_ID_DPC, PCI_EXP_DPC_VER,
+                        offset, PCI_EXP_DPC_SIZEOF);
+    dev->exp.dpc_cap = offset;
+
+    /*
+     * This model implements message-triggered containment, not the optional
+     * Root Port PIO error-log extension.  Keep the capability bits honest so
+     * guests do not wait for or parse registers the model never populates.
+     */
+    pci_set_word(dev->config + offset + PCI_EXP_DPC_CAP, 0);
+    pci_set_word(dev->wmask + offset + PCI_EXP_DPC_CTL,
+                 PCI_EXP_DPC_CTL_EN_FATAL | PCI_EXP_DPC_CTL_INT_EN);
+    pci_set_word(dev->w1cmask + offset + PCI_EXP_DPC_STATUS,
+                 PCI_EXP_DPC_STATUS_TRIGGER |
+                 PCI_EXP_DPC_STATUS_INTERRUPT);
+}
+
+static void pcie_dpc_set_link_active(PCIDevice *dev, bool active);
+
+void pcie_dpc_reset(PCIDevice *dev)
+{
+    uint16_t offset = dev->exp.dpc_cap;
+    bool contained;
+
+    if (!offset) {
+        return;
+    }
+    pci_set_word(dev->config + offset + PCI_EXP_DPC_CTL, 0);
+    pci_set_word(dev->config + offset + PCI_EXP_DPC_STATUS, 0);
+    pci_set_word(dev->config + offset + PCI_EXP_DPC_SOURCE_ID, 0);
+    dev->exp.dpc_status = 0;
+    dev->exp.dpc_source_id = 0;
+    contained = pcie_dpc_is_contained(dev);
+    pci_bridge_set_dpc_containment(PCI_BRIDGE(dev), contained);
+    pci_bus_set_dpc_containment(pci_bridge_get_sec_bus(PCI_BRIDGE(dev)),
+                                contained);
+    pcie_dpc_set_link_active(dev, !contained);
+}
+
+static void pcie_dpc_set_link_active(PCIDevice *dev, bool active)
+{
+    uint8_t *exp_cap = dev->config + dev->exp.exp_cap;
+    uint32_t lnkcap = pci_get_long(exp_cap + PCI_EXP_LNKCAP);
+
+    if (!(dev->cap_present & QEMU_PCIE_LNKSTA_DLLLA) &&
+        !(lnkcap & PCI_EXP_LNKCAP_DLLLARC)) {
+        return;
+    }
+    if (active && pci_bridge_get_sec_bus(PCI_BRIDGE(dev))->devices[0]) {
+        pci_word_test_and_set_mask(exp_cap + PCI_EXP_LNKSTA,
+                                   PCI_EXP_LNKSTA_DLLLA);
+    } else {
+        pci_word_test_and_clear_mask(exp_cap + PCI_EXP_LNKSTA,
+                                     PCI_EXP_LNKSTA_DLLLA);
+    }
+}
+
+void pcie_dpc_write_config(PCIDevice *dev, uint16_t old_status)
+{
+    uint8_t *dpc_cap;
+    uint16_t status;
+
+    if (!dev->exp.dpc_cap) {
+        return;
+    }
+    dpc_cap = dev->config + dev->exp.dpc_cap;
+    status = pci_get_word(dpc_cap + PCI_EXP_DPC_STATUS);
+    if ((old_status & PCI_EXP_DPC_STATUS_TRIGGER) &&
+        !(status & PCI_EXP_DPC_STATUS_TRIGGER)) {
+        bool contained;
+
+        pci_word_test_and_clear_mask(dpc_cap + PCI_EXP_DPC_STATUS,
+                                     PCI_EXP_DPC_STATUS_TRIGGER_RSN |
+                                     PCI_EXP_DPC_STATUS_TRIGGER_RSN_EXT);
+        dev->exp.dpc_status = pci_get_word(dpc_cap + PCI_EXP_DPC_STATUS);
+        contained = pcie_dpc_is_contained(dev);
+        pci_bridge_set_dpc_containment(PCI_BRIDGE(dev), contained);
+        pci_bus_set_dpc_containment(
+            pci_bridge_get_sec_bus(PCI_BRIDGE(dev)), contained);
+        pcie_dpc_set_link_active(dev, true);
+    }
+    pcie_root_port_update_intx(dev);
+}
+
+static void pcie_dpc_notify(PCIDevice *dev)
+{
+    uint16_t cap = pci_get_word(dev->config + dev->exp.dpc_cap +
+                                PCI_EXP_DPC_CAP);
+    unsigned int vector = cap & PCI_EXP_DPC_IRQ;
+
+    if (msix_enabled(dev)) {
+        msix_notify(dev, vector);
+    } else if (msi_enabled(dev)) {
+        msi_notify(dev, vector);
+    } else if (pci_intx(dev) != -1) {
+        pcie_root_port_update_intx(dev);
+    }
+}
+
+bool pcie_dpc_trigger(PCIDevice *dev, const PCIEAERMsg *msg)
+{
+    uint8_t *dpc_cap;
+    uint16_t control, status;
+
+    if (!dev->exp.dpc_cap || msg->severity != PCI_ERR_ROOT_CMD_FATAL_EN) {
+        return false;
+    }
+    dpc_cap = dev->config + dev->exp.dpc_cap;
+    control = pci_get_word(dpc_cap + PCI_EXP_DPC_CTL);
+    if (!(control & PCI_EXP_DPC_CTL_EN_FATAL)) {
+        return false;
+    }
+
+    status = pci_get_word(dpc_cap + PCI_EXP_DPC_STATUS);
+    status &= ~(PCI_EXP_DPC_STATUS_TRIGGER_RSN |
+                PCI_EXP_DPC_STATUS_TRIGGER_RSN_EXT);
+    status |= PCI_EXP_DPC_STATUS_TRIGGER |
+              PCI_EXP_DPC_STATUS_TRIGGER_RSN_FE;
+    if (control & PCI_EXP_DPC_CTL_INT_EN) {
+        status |= PCI_EXP_DPC_STATUS_INTERRUPT;
+    }
+    pci_set_word(dpc_cap + PCI_EXP_DPC_STATUS, status);
+    pci_set_word(dpc_cap + PCI_EXP_DPC_SOURCE_ID, msg->source_id);
+    dev->exp.dpc_status = status;
+    dev->exp.dpc_source_id = msg->source_id;
+    pci_bridge_set_dpc_containment(PCI_BRIDGE(dev), true);
+    pci_bus_set_dpc_containment(pci_bridge_get_sec_bus(PCI_BRIDGE(dev)),
+                                true);
+    /*
+     * DPC and pciehp share the Root Port service vector.  Let the DPC
+     * interrupt own this internal link transition: exposing DLLSC as a slot
+     * event races pciehp's physical-unplug path against dpc_reset_link().
+     */
+    pcie_dpc_set_link_active(dev, false);
+
+    if (control & PCI_EXP_DPC_CTL_INT_EN) {
+        pcie_dpc_notify(dev);
+    }
+    return true;
+}
+
+void pcie_dpc_post_load(PCIDevice *dev)
+{
+    uint16_t offset = dev->exp.dpc_cap;
+    bool contained;
+
+    if (!offset) {
+        return;
+    }
+    pci_set_word(dev->config + offset + PCI_EXP_DPC_STATUS,
+                 dev->exp.dpc_status);
+    pci_set_word(dev->config + offset + PCI_EXP_DPC_SOURCE_ID,
+                 dev->exp.dpc_source_id);
+    contained = pcie_dpc_is_contained(dev) ||
+        (dev->exp.dpc_status & PCI_EXP_DPC_STATUS_TRIGGER);
+    pci_bridge_set_dpc_containment(PCI_BRIDGE(dev), contained);
+    pci_bus_set_dpc_containment(
+        pci_bridge_get_sec_bus(PCI_BRIDGE(dev)), contained);
+    pcie_dpc_set_link_active(
+        dev, !(dev->exp.dpc_status & PCI_EXP_DPC_STATUS_TRIGGER));
+}
+
+bool pcie_dpc_is_contained(PCIDevice *dev)
+{
+    PCIBus *bus = pci_get_bus(dev);
+
+    while (!pci_bus_is_root(bus)) {
+        PCIDevice *bridge = bus->parent_dev;
+
+        if (bridge->exp.dpc_cap &&
+            (pci_get_word(bridge->config + bridge->exp.dpc_cap +
+                          PCI_EXP_DPC_STATUS) &
+             PCI_EXP_DPC_STATUS_TRIGGER)) {
+            return true;
+        }
+        bus = pci_get_bus(bridge);
+    }
+    return false;
 }
 
 void pcie_pasid_common_init(PCIDevice *dev, uint16_t offset,

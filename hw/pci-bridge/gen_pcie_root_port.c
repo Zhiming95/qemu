@@ -26,6 +26,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(GenPCIERootPort, GEN_PCIE_ROOT_PORT)
 #define GEN_PCIE_ROOT_PORT_AER_OFFSET           0x100
 #define GEN_PCIE_ROOT_PORT_ACS_OFFSET \
         (GEN_PCIE_ROOT_PORT_AER_OFFSET + PCI_ERR_SIZEOF)
+#define GEN_PCIE_ROOT_PORT_DPC_OFFSET \
+        (GEN_PCIE_ROOT_PORT_ACS_OFFSET + PCI_ACS_SIZEOF)
 
 #define GEN_PCIE_ROOT_PORT_MSIX_NR_VECTOR       1
 #define GEN_PCIE_ROOT_DEFAULT_IO_RANGE          4096
@@ -37,6 +39,7 @@ struct GenPCIERootPort {
 
     /* additional resources to reserve */
     PCIResReserve res_reserve;
+    bool dpc;
 };
 
 static uint8_t gen_rp_aer_vector(const PCIDevice *d)
@@ -100,14 +103,62 @@ static void gen_rp_realize(DeviceState *dev, Error **errp)
         d->wmask[PCI_IO_BASE] = 0;
         d->wmask[PCI_IO_LIMIT] = 0;
     }
+    if (grp->dpc) {
+        pcie_dpc_init(d, GEN_PCIE_ROOT_PORT_DPC_OFFSET);
+    }
 }
+
+static int gen_rp_post_load(void *opaque, int version_id)
+{
+    GenPCIERootPort *grp = opaque;
+
+    pcie_dpc_post_load(PCI_DEVICE(grp));
+    return pcie_cap_slot_post_load(opaque, version_id);
+}
+
+static int gen_rp_pre_save(void *opaque)
+{
+    PCIDevice *d = PCI_DEVICE(opaque);
+
+    if (d->exp.dpc_cap) {
+        d->exp.dpc_status = pci_get_word(
+            d->config + d->exp.dpc_cap + PCI_EXP_DPC_STATUS);
+        d->exp.dpc_source_id = pci_get_word(
+            d->config + d->exp.dpc_cap + PCI_EXP_DPC_SOURCE_ID);
+    }
+    return 0;
+}
+
+static bool gen_rp_dpc_needed(void *opaque)
+{
+    GenPCIERootPort *grp = opaque;
+
+    return grp->dpc;
+}
+
+static const VMStateDescription vmstate_rp_dpc = {
+    .name = "pcie-root-port/dpc",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = gen_rp_dpc_needed,
+    .fields = (const VMStateField[]) {
+        VMSTATE_UINT16(
+            parent_obj.parent_obj.parent_obj.parent_obj.exp.dpc_status,
+            GenPCIERootPort),
+        VMSTATE_UINT16(
+            parent_obj.parent_obj.parent_obj.parent_obj.exp.dpc_source_id,
+            GenPCIERootPort),
+        VMSTATE_END_OF_LIST()
+    }
+};
 
 static const VMStateDescription vmstate_rp_dev = {
     .name = "pcie-root-port",
     .priority = MIG_PRI_PCI_BUS,
     .version_id = 1,
     .minimum_version_id = 1,
-    .post_load = pcie_cap_slot_post_load,
+    .pre_save = gen_rp_pre_save,
+    .post_load = gen_rp_post_load,
     .fields = (const VMStateField[]) {
         VMSTATE_PCI_DEVICE(parent_obj.parent_obj.parent_obj, PCIESlot),
         VMSTATE_STRUCT(parent_obj.parent_obj.parent_obj.exp.aer_log,
@@ -115,6 +166,10 @@ static const VMStateDescription vmstate_rp_dev = {
         VMSTATE_MSIX(parent_obj.parent_obj.parent_obj.parent_obj,
                      GenPCIERootPort),
         VMSTATE_END_OF_LIST()
+    },
+    .subsections = (const VMStateDescription * const []) {
+        &vmstate_rp_dpc,
+        NULL
     }
 };
 
@@ -133,6 +188,7 @@ static const Property gen_rp_props[] = {
                                 speed, PCIE_LINK_SPEED_16),
     DEFINE_PROP_PCIE_LINK_WIDTH("x-width", PCIESlot,
                                 width, PCIE_LINK_WIDTH_32),
+    DEFINE_PROP_BOOL("dpc", GenPCIERootPort, dpc, false),
 };
 
 static void gen_rp_dev_class_init(ObjectClass *klass, const void *data)

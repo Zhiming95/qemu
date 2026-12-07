@@ -1,0 +1,15 @@
+diff --git a/vhost-device-scsi/src/vhu_scsi.rs b/vhost-device-scsi/src/vhu_scsi.rs
+index 628bafc..7f3663f 100644
+--- a/vhost-device-scsi/src/vhu_scsi.rs
++++ b/vhost-device-scsi/src/vhu_scsi.rs
+@@ -221,7 +221,9 @@ impl VhostUserBackendMut for VhostUserScsiBackend {
+     }
+ 
+     fn protocol_features(&self) -> VhostUserProtocolFeatures {
+-        VhostUserProtocolFeatures::MQ | VhostUserProtocolFeatures::CONFIG
++        VhostUserProtocolFeatures::MQ
++            | VhostUserProtocolFeatures::CONFIG
++            | VhostUserProtocolFeatures::CONFIGURE_MEM_SLOTS
+     }
+ 
+     fn set_event_idx(&mut self, enabled: bool) {

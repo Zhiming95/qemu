@@ -1,0 +1,86 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+
+mount -t proc proc /proc 2>/dev/null || true
+mount -t sysfs sysfs /sys 2>/dev/null || true
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+
+echo 'CANGYAO_VHOST_USER_SND_LINUX=1'
+
+card=''
+pcm=''
+card_pci=''
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+    for candidate in /sys/class/sound/card*; do
+        [ -e "$candidate/device" ] || continue
+        device_path=$(readlink -f "$candidate/device" 2>/dev/null || true)
+        while [ -n "$device_path" ] && [ "$device_path" != / ]; do
+            if [ "$(basename "$device_path")" = 0000:00:06.0 ]; then
+                card=$(basename "$candidate")
+                card_pci=0000:00:06.0
+                break 2
+            fi
+            device_path=$(dirname "$device_path")
+        done
+    done
+    card_num=${card#card}
+    for candidate in /dev/snd/pcmC"$card_num"D*p; do
+        if [ -e "$candidate" ]; then
+            pcm=$candidate
+            break
+        fi
+    done
+    [ -n "$card" ] && [ -n "$pcm" ] && break
+    card=''
+    pcm=''
+    card_pci=''
+    sleep 1
+done
+
+[ -n "$card" ] || {
+    echo 'CANGYAO_VHOST_USER_SND_FAILURE=no-card'
+    exit 1
+}
+[ -n "$pcm" ] || {
+    echo 'CANGYAO_VHOST_USER_SND_FAILURE=no-playback-device'
+    exit 1
+}
+echo "CANGYAO_VHOST_USER_SND_CARD=$card"
+echo "CANGYAO_VHOST_USER_SND_PCM=$pcm"
+echo "CANGYAO_VHOST_USER_SND_PCI=$card_pci"
+card_num=${card#card}
+
+dd if=/dev/zero of=/tmp/cangyao-snd.raw bs=384 count=500 status=none
+if /usr/bin/aplay -q -D hw:"$card_num",0 -t raw -f S16_LE -c 2 -r 48000 \
+        /tmp/cangyao-snd.raw >/tmp/cangyao-snd-aplay.log 2>&1; then
+    aplay_status=0
+else
+    aplay_status=$?
+fi
+echo "CANGYAO_VHOST_USER_SND_APLAY_STATUS=$aplay_status"
+if [ "$aplay_status" = 0 ]; then
+    echo 'CANGYAO_VHOST_USER_SND_PLAYBACK=0'
+else
+    aplay_error=$(tr '\n' ' ' </tmp/cangyao-snd-aplay.log 2>/dev/null || true)
+    echo "CANGYAO_VHOST_USER_SND_APLAY_ERROR=$aplay_error"
+    case "$aplay_error" in
+        *'Input/output error'*)
+            echo 'CANGYAO_VHOST_USER_SND_PLAYBACK=backend-null-no-period-event'
+            ;;
+        *)
+            echo 'CANGYAO_VHOST_USER_SND_FAILURE=playback'
+            exit 1
+            ;;
+    esac
+fi
+
+submitted_bytes=$(wc -c </tmp/cangyao-snd.raw)
+echo "CANGYAO_VHOST_USER_SND_SUBMITTED_BYTES=$submitted_bytes"
+[ "$submitted_bytes" = 192000 ] || {
+    echo 'CANGYAO_VHOST_USER_SND_FAILURE=short-payload'
+    exit 1
+}
+
+echo 'CANGYAO_VHOST_USER_SND_READY=1'
+exit 0

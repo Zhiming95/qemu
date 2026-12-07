@@ -1,0 +1,64 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+fail_fixture()
+{
+	echo "CANGYAO_EMMC_UBOOT_FAIL=$1"
+	while :; do sleep 1; done
+}
+
+mount -t devtmpfs devtmpfs /dev || fail_fixture devtmpfs
+mount -t proc proc /proc || fail_fixture proc
+mount -t sysfs sysfs /sys || fail_fixture sysfs
+echo 'CANGYAO_EMMC_UBOOT_LINUX=1'
+
+image_sha=
+initrd_sha=
+cmdline=$(cat /proc/cmdline)
+for argument in $cmdline; do
+	case $argument in
+		cangyao_emmc_image_sha=*) image_sha=${argument#*=} ;;
+		cangyao_emmc_initrd_sha=*) initrd_sha=${argument#*=} ;;
+	esac
+done
+[ -n "$image_sha" ] || fail_fixture missing-image-sha
+[ -n "$initrd_sha" ] || fail_fixture missing-initrd-sha
+
+card_block=
+card_driver=
+for candidate in /sys/class/mmc_host/mmc*/*; do
+	[ -f "$candidate/type" ] || continue
+	[ "$(cat "$candidate/type")" = MMC ] || continue
+	host_path=$(dirname "$candidate")
+	device_path=$(readlink -f "$host_path/device" 2>/dev/null || true)
+	driver_path=$(readlink -f "$device_path/driver" 2>/dev/null || true)
+	driver=$(basename "$driver_path")
+	case $driver in sdhci-arasan) ;; *) continue ;; esac
+	for block_path in "$candidate"/block/mmcblk[0-9]*; do
+		[ -b "/dev/$(basename "$block_path")" ] || continue
+		card_block=$(basename "$block_path")
+		card_driver=$driver
+		break
+	done
+	[ -n "$card_block" ] && break
+done
+[ -n "$card_block" ] || fail_fixture mmc-not-found
+echo "CANGYAO_EMMC_UBOOT_CARD=/dev/$card_block"
+echo "CANGYAO_EMMC_UBOOT_DRIVER=$card_driver"
+
+boot0=${card_block}boot0
+boot1=${card_block}boot1
+[ -b "/dev/$boot0" ] || fail_fixture boot0-not-exposed
+[ -b "/dev/$boot1" ] || fail_fixture boot1-not-exposed
+echo 'CANGYAO_EMMC_UBOOT_BOOT_PARTITIONS=1'
+mkdir -p /mnt/cangyao-emmc || fail_fixture mkdir
+mount -t ext4 "/dev/$card_block" /mnt/cangyao-emmc || fail_fixture mount
+actual_image_sha=$(sha256sum /mnt/cangyao-emmc/Image 2>/dev/null | cut -d ' ' -f 1)
+actual_initrd_sha=$(sha256sum /mnt/cangyao-emmc/initrd 2>/dev/null | cut -d ' ' -f 1)
+[ "$actual_image_sha" = "$image_sha" ] || fail_fixture "image-sha:$actual_image_sha"
+[ "$actual_initrd_sha" = "$initrd_sha" ] || fail_fixture "initrd-sha:$actual_initrd_sha"
+umount /mnt/cangyao-emmc || fail_fixture umount
+echo "CANGYAO_EMMC_UBOOT_IMAGE_SHA=$actual_image_sha"
+echo "CANGYAO_EMMC_UBOOT_INITRD_SHA=$actual_initrd_sha"
+echo 'CANGYAO_EMMC_UBOOT_READY=1'
+while :; do sleep 1; done

@@ -120,6 +120,44 @@ config SPIKE
     select RISCV_ACLINT
     select SIFIVE_PLIC
 
+config CANGYAO_RV64
+    bool
+    default y
+    depends on RISCV64
+    select DEVICE_TREE
+    select RISCV_ACLINT
+    select RISCV_APLIC
+    select RISCV_IMSIC
+    select SERIAL_MM
+    select SIFIVE_TEST
+    select IMX_I2C
+    select TMP105
+    select AT24C
+    select PCA9552
+    select PL031
+    select PL022
+    select SSI_M25P80
+    select CMSDK_APB_WATCHDOG
+    select CMSDK_APB_TIMER
+    select SIFIVE_PWM
+    select STM32F2XX_ADC
+    select PCI_EXPRESS_GENERIC_BRIDGE
+    select USB_XHCI_PCI
+    select USB_STORAGE_CLASSIC
+    select USB_DWC2
+    select PL330
+    select SDHCI
+    select AHCI_SYSBUS
+    select NVME_PCI
+    select UFS_PCI
+    select VIRTIO_INPUT
+    select VIRTIO_RNG
+    select VIRTIO_SERIAL
+    select CAN_CTUCANFD_PCI
+    select CADENCE
+    select SIFIVE_GPIO
+    select SIFIVE_U_OTP
+
 config XIANGSHAN_KUNMINGHU
     bool
     default y
